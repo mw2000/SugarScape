@@ -242,45 +242,89 @@ and a policy trained among rule-followers may fail among copies of itself.
 
 ## Learned taxation: `crates/python/examples/taxes.py`
 
-**Question.** Does a planner that learns to set taxes every period beat the
-best policy that never changes, and does the answer survive when agents adapt?
+**Question.** Does the best tax policy change when agents respond to taxes, and
+does a planner that sets taxes every period beat the best policy that never
+changes?
 
-**Expectation.** A small gain from reacting to the state of the economy, and
-less once agents adapt.
+**Expectation.** Taxes achieve less when agents respond, the best rates are
+lower, and reacting to the state of the economy brings a small gain.
 
 **Design.** 256 founders on a 40 by 40 map with two goods, families, money, an
 auction, and a treasury that pays out all it has. Every 10 ticks, for 30
-periods, the planner picks a tax on income (0, 10, 25, or 50%), wealth (0, 1, or
-5%), estates (0, 50, or 100%), and sales (0, 10, or 30%). It maximizes
+periods, the planner picks a tax on income (0, 25, 50, or 90%), wealth (0, 1, 5,
+or 20%), estates (0, 50, or 100%), and sales (0, 30, or 100%). It maximizes
 equality-adjusted welfare: mean welfare times survivors per founder times one
 minus the Gini of goods. That is one of seven objectives on offer and not a
-recommendation. The best fixed policy is the best of all 108 on 20 other worlds;
-the planner learns with PPO for 60,000 decisions, one training seed.
+recommendation. The best fixed policy is the best of all 144 on 20 other worlds;
+the planner learns with PPO for 60,000 decisions.
 
-In the first society agents follow the built-in rule. For the second, one agent
-first learns with PPO how much to value money, with weights 1, 2, 4, 8, or 16 and
-4 for everyone else, in worlds with different fixed taxes. Then everyone adopts
-its policy. Means over all periods in 100 evaluation worlds, and paired
-differences from the best fixed policy:
+There are three societies, and everyone walks by the built-in rule in all of
+them.
 
-| Society | Policy | Objective | Survivors per founder |
-| --- | --- | ---: | ---: |
-| rule | best fixed | 20.33 | 1.73 |
-| rule | no tax | -4.11 ± 0.41 | -0.25 ± 0.05 |
-| rule | learned | -0.11 ± 0.45 | +0.01 ± 0.05 |
-| adapted | best fixed | 26.47 | 2.06 |
-| adapted | no tax | -2.90 ± 0.23 | -0.13 ± 0.02 |
-| adapted | learned | -0.10 ± 0.27 | +0.01 ± 0.02 |
+- *Rule*: agents value money at 4 and sell at any acceptable price.
+- *Responsive*: agents share a learned formula for how much to value money and
+  what markup to demand on a sale, given the tax rates and the share of life
+  lived. It is learned for 150 generations of 32 worlds under random fixed taxes
+  by an evolution strategy that scores each life against its compatriots, so it
+  rewards what is good for the agent and not what is good for society.
+- *Blind*: the same formula, but agents believe there are no taxes. Without
+  taxes it is the same society as the responsive one, so the difference between
+  the two is the response.
 
-**Result.** Learning finds a policy as good as the best fixed one and no better.
-Both clearly beat no tax. The best fixed policy takes whole estates and 30% of
-sales, and in the adapted society also 1% of wealth. Two of these rates are the
-highest on offer, so the true optimum may lie beyond them.
+Everything was run with `--seed 1` and `--seed 2`, which change the learned
+formula and the planner but not the evaluation worlds.
 
-**What adaptation means here.** The trained agent learned one thing: to value
-money at 2 instead of 4, at every age and under every tax. So the second society
-differs from the first by a constant, and does not respond to policy. The
-question of whether tax policy survives agents who react to it remains open.
-The constant matters more than any tax: without taxes the objective is 16.2 at
-a weight of 4, 23.6 at 2, and 28.7 at 1. What was best for one agent among
-neighbors at 4 is not what would be best for all.
+**Do agents respond?** Mean markup, and sales per head per tick, over the later
+half of 100 worlds, without taxes and with a 90% income tax:
+
+| Seed | Society | Markup untaxed | Markup taxed | Sales untaxed | Change in sales |
+| --- | --- | ---: | ---: | ---: | ---: |
+| | rule | 0% | 0% | 0.522 | -17.5% ± 15.0 |
+| 1 | blind | 128% | 127% | 0.158 | +39.4% ± 1.3 |
+| 1 | responsive | 128% | 240% | 0.158 | +12.4% ± 1.4 |
+| 2 | blind | 171% | 171% | 0.145 | +34.4% ± 1.5 |
+| 2 | responsive | 171% | 531% | 0.145 | -5.4% ± 1.3 |
+
+They do: they ask for more and sell less than agents who ignore the tax. Why
+sales of the blind rise was not tested; buyers spending what the tax pays out
+would explain it.
+
+**What does it do to policy?** The objective over all periods in 100 evaluation
+worlds, and paired differences from the best fixed policy with 95% margins:
+
+| Seed | Society | Best fixed policy | Its objective | No tax | Learned |
+| --- | --- | --- | ---: | ---: | ---: |
+| 1 | rule | estates 100%, sales 30% | 20.33 | -4.11 ± 0.41 | -0.37 ± 0.36 |
+| 1 | blind | estates 100%, wealth 5% | 30.70 | -1.49 ± 0.20 | +0.27 ± 0.19 |
+| 1 | responsive | estates 100%, wealth 5% | 30.08 | -0.87 ± 0.19 | +0.22 ± 0.19 |
+| 2 | rule | estates 100%, sales 30% | 20.33 | -4.11 ± 0.41 | -1.00 ± 0.38 |
+| 2 | blind | estates 100% | 30.72 | -1.71 ± 0.11 | -0.75 ± 0.22 |
+| 2 | responsive | estates 100%, wealth 1% | 30.46 | -1.45 ± 0.20 | -0.73 ± 0.19 |
+
+**Result.** Taxing estates whole is best in every society, no income tax is ever
+chosen, and the policy that is best for the blind is as good for the responsive
+as their own best (seed 1: the same policy; seed 2: +0.12 ± 0.17). So the best
+policy survives this response. Its benefit may not: under the policy best for
+the blind, responding lowers the objective by 0.62 ± 0.20 in seed 1, which is 42%
+of the gain over no tax, and by 0.13 ± 0.18 in seed 2, which is no clear change.
+
+Learning to set taxes is not reliably better than a fixed policy. With seed 1
+the planner beats it slightly in both learned societies and loses under the
+rule; with seed 2 it loses in all three. It beats no tax every time.
+
+How agents trade matters more than any tax. Without taxes the objective is 16.2
+under the rule and 29.0 to 29.2 under the learned formulas.
+
+**Limits.**
+
+- There are two training seeds, and the learned formulas differ. In both,
+  agents value money less under every tax and ask for more under income and
+  estate taxes, by different amounts. The markup under sales and wealth taxes
+  moves in opposite directions.
+- The formula is linear in the tax rates, on a logarithmic scale. It was not
+  shown to be the best response to any tax.
+- Agents learn first and are then frozen while the planner learns. Neither
+  reacts to the other's learning.
+- Agents can respond only in how they trade. They cannot work less, move away,
+  hide income, or give wealth away before death, so a whole estate tax meets
+  little resistance. It is also the highest rate on offer.

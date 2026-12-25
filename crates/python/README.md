@@ -32,8 +32,8 @@ for _ in range(100):
 of world, then identity; `offsets()` and `identities()` say whose they are.
 The [learning crate](../learning/README.md) defines the columns, path numbers,
 rewards, and social objectives. `blocks`, `reach`, `reward`, `thrifts`, and
-`markups` choose among them. `state()` of a `SocietyEnv` is the planner's view, for centralized
-training.
+`markups` choose among them. `state()` of a `SocietyEnv` is the planner's view,
+for centralized training.
 
 Things to know:
 

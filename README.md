@@ -51,9 +51,10 @@ and death is off unless an experiment sets it.
 Not started: credit, firms, public goods, and parallelism within one world.
 [`ROADMAP.md`](ROADMAP.md) lists what each must prove before it is accepted.
 
-Other limits: agents decide only where to go and how much to value money, and
-bargain and have children by rule; all founders start at age zero, nobody replaces the dead in a world without births, and the auction
-ignores distance.
+Other limits: agents decide only where to go, how much to value money, and what
+to demand on a sale, and barter and have children by rule; all founders start
+at age zero, nobody replaces the dead in a world without births, and the
+auction ignores distance.
 
 ## Python
 
