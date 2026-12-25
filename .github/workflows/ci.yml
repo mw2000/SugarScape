@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo +stable fmt --all -- --check
+      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo +stable doc --workspace --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  simulate:
+    strategy:
+      matrix:
+        toolchain: ["1.90", stable]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
+      - run: rustup default ${{ matrix.toolchain }}
+      - run: cargo build --release --workspace --locked
+      - run: target/release/sim 1 20000
+      # A new range every run; the seed in a failure report reproduces it anywhere.
+      - run: target/release/sim $((GITHUB_RUN_ID)) 20000
+      - run: target/release/fuzz $((GITHUB_RUN_ID)) 200000
+      - run: target/release/e2e
+      # Shared runners are too noisy for a threshold, so record the numbers for comparison.
+      - name: Benchmark
+        run: target/release/sugarscape benchmark --agents 100000 --ticks 100 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failures-${{ matrix.toolchain }}
+          path: failures/
+          if-no-files-found: ignore
