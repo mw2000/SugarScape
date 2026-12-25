@@ -1,6 +1,6 @@
 use serde_json::json;
 use sugarscape_dst::{Case, Random};
-use sugarscape_engine::{Action, Config, Government, Origin, Simulation};
+use sugarscape_engine::{Action, Config, Franchise, Government, Origin, Simulation, Vote};
 use sugarscape_experiments::Experiment;
 
 /// Inputs that arrive from outside the program.
@@ -9,7 +9,7 @@ pub struct Targets;
 
 impl Targets {
     /// Values next to the limits and to the ends of the integer types.
-    const BOUNDARIES: [u32; 20] = [
+    const BOUNDARIES: [u32; 26] = [
         0,
         1,
         2,
@@ -24,6 +24,12 @@ impl Targets {
         Config::CASH_MAX,
         Config::CASH_MAX + 1,
         Config::ROUNDS_MAX + 1,
+        Config::FIRMS_MAX + 1,
+        Config::CAPITAL_MAX,
+        Config::PRODUCTIVITY_MAX,
+        Config::PRODUCTIVITY_MAX + 1,
+        Config::RESERVE_MAX,
+        Config::LEVERAGE_MAX,
         Government::WHOLE,
         Government::WHOLE + 1,
         Config::CELLS_MAX,
@@ -36,8 +42,10 @@ impl Targets {
     /// Size of an agent in a snapshot.
     const AGENT_BYTES: usize = 76;
     /// Size of everything before the land.
-    const HEADER_BYTES: usize = 228;
-    const CORPUS: [&str; 8] = [
+    const HEADER_BYTES: usize = 312;
+    /// Size of a firm in a snapshot.
+    const FIRM_BYTES: usize = 36;
+    const CORPUS: [&str; 11] = [
         include_str!("../../../experiments/inequality.toml"),
         include_str!("../../../experiments/geography.toml"),
         include_str!("../../../experiments/drought.toml"),
@@ -46,6 +54,9 @@ impl Targets {
         include_str!("../../../experiments/inheritance.toml"),
         include_str!("../../../experiments/ubi.toml"),
         include_str!("../../../experiments/funding.toml"),
+        include_str!("../../../experiments/credit.toml"),
+        include_str!("../../../experiments/automation.toml"),
+        include_str!("../../../experiments/governance.toml"),
     ];
 
     /// Attack each target once.
@@ -57,7 +68,7 @@ impl Targets {
 
     fn config(case: &mut Case, random: &mut Random) {
         for _ in 0..random.within(1, 3) {
-            let value = Self::BOUNDARIES[random.below(20) as usize];
+            let value = Self::BOUNDARIES[random.below(26) as usize];
             let config = &mut case.config;
             let [spice, fertility] = [&mut config.spice, &mut config.fertility]
                 .map(|range| range.get_or_insert([1, 4]).each_mut());
@@ -68,6 +79,9 @@ impl Targets {
             let [dies_first, dies_last] = &mut config.lifespan;
             let market = config.market.get_or_insert_default();
             let government = config.government.get_or_insert_default();
+            let industry = config.industry.get_or_insert_default();
+            let credit = config.credit.get_or_insert_default();
+            let mut vote = government.vote.unwrap_or(Vote { step: 100, by: Franchise::Person });
             let mut brackets = [1_000, 50, 5_000];
             let [low_rate, high_from, high_rate] = &mut brackets;
             let fields = [
@@ -101,25 +115,29 @@ impl Targets {
                 low_rate,
                 high_from,
                 high_rate,
+                &mut industry.firms,
+                &mut industry.cash,
+                &mut industry.capital,
+                &mut industry.productivity,
+                &mut industry.depreciation,
+                &mut industry.automation,
+                &mut industry.arrival,
+                &mut credit.reserve,
+                &mut credit.leverage,
+                &mut credit.interest,
+                &mut credit.collateral,
+                &mut vote.step,
             ];
-            let choice = random.below(30) as usize;
-            *fields.into_iter().nth(choice).expect("thirty fields") = value;
+            let choice = random.below(42) as usize;
+            *fields.into_iter().nth(choice).expect("forty-two fields") = value;
             let [low_rate, high_from, high_rate] = brackets;
             government.income_tax = vec![[0, low_rate], [high_from, high_rate]];
+            government.vote = (random.below(4) == 0).then_some(vote);
+            if government.vote.is_some() && random.below(4) > 0 {
+                government.income_tax.truncate(1);
+            }
         }
-        // Also reach settings that contradict each other.
-        if random.below(4) == 0 {
-            case.config.spice = None;
-        }
-        if random.below(4) == 0 {
-            case.config.fertility = None;
-        }
-        if random.below(4) == 0 {
-            case.config.market = None;
-        }
-        if random.below(4) == 0 {
-            case.config.government = None;
-        }
+        Self::remove(&mut case.config, random);
         case.input = json!({ "target": "config" });
         let cells = u64::from(case.config.width) * u64::from(case.config.height);
         let valid = case.config.validate().is_ok();
@@ -135,6 +153,17 @@ impl Targets {
         }
     }
 
+    /// Also reach settings that contradict each other.
+    fn remove(config: &mut Config, random: &mut Random) {
+        let mut is_kept = || random.below(4) > 0;
+        config.spice = config.spice.filter(|_| is_kept());
+        config.fertility = config.fertility.filter(|_| is_kept());
+        config.market = config.market.filter(|_| is_kept());
+        config.government = config.government.take().filter(|_| is_kept());
+        config.industry = config.industry.filter(|_| is_kept());
+        config.credit = config.credit.filter(|_| is_kept());
+    }
+
     fn snapshot(case: &mut Case, random: &mut Random) {
         let mut simulation = Simulation::new(case.config.clone()).expect("drawn within the limits");
         for _ in 0..random.below(24) {
@@ -143,6 +172,7 @@ impl Targets {
         let original = simulation.snapshot();
         let agents_start =
             Self::HEADER_BYTES + 4 * simulation.land().iter().map(Vec::len).sum::<usize>();
+        let firms_start = agents_start + Self::AGENT_BYTES * simulation.agents().len();
         let mut bytes = original[..original.len() - blake3::OUT_LEN].to_vec();
         for _ in 0..random.within(1, 3) {
             let length = u32::try_from(bytes.len()).expect("small worlds");
@@ -153,12 +183,17 @@ impl Targets {
             match random.below(10) {
                 // A small number in any agent's field is more often plausible than a boundary.
                 8 | 9 => {
-                    let agents = bytes.len().saturating_sub(agents_start) / Self::AGENT_BYTES;
-                    if let Some(last) = u32::try_from(agents).expect("small worlds").checked_sub(1)
+                    let (start, end, size) = if random.below(2) == 0 {
+                        (agents_start, firms_start, Self::AGENT_BYTES)
+                    } else {
+                        (firms_start, bytes.len(), Self::FIRM_BYTES)
+                    };
+                    let records = bytes.len().min(end).saturating_sub(start) / size;
+                    if let Some(last) = u32::try_from(records).expect("small worlds").checked_sub(1)
                     {
-                        let agent = random.within(0, last) as usize * Self::AGENT_BYTES;
-                        let field = random.below(19) as usize * 4;
-                        let target = agents_start + agent + field;
+                        let record = random.within(0, last) as usize * size;
+                        let field = u32::try_from(size / 4).expect("a small record");
+                        let target = start + record + random.below(field) as usize * 4;
                         let value = random.below(48);
                         bytes[target..target + 4].copy_from_slice(&value.to_le_bytes());
                     }
@@ -172,15 +207,15 @@ impl Targets {
                 }
                 // Copy one setting over another, or move the treasury.
                 4 if random.below(2) == 0 => {
-                    let from = random.below(56) as usize * 4;
-                    let to = random.below(56) as usize * 4;
+                    let from = random.below(78) as usize * 4;
+                    let to = random.below(78) as usize * 4;
                     if from.max(to) + 4 <= bytes.len() {
                         bytes.copy_within(from..from + 4, to);
                     }
                 }
                 4 => bytes.iter_mut().skip(word).take(8).for_each(|byte| *byte = 0),
                 _ => {
-                    let value = Self::BOUNDARIES[random.below(20) as usize];
+                    let value = Self::BOUNDARIES[random.below(26) as usize];
                     if let Some(target) = bytes.get_mut(word..word + 4) {
                         target.copy_from_slice(&value.to_le_bytes());
                     }
@@ -215,7 +250,13 @@ impl Targets {
             }
         }
         let cells = u128::from(config.width) * u128::from(config.height);
-        let grown = cells * u128::from(config.capacity) * (u128::from(simulation.tick()) + 1);
+        let mut grown = cells * u128::from(config.capacity) * (u128::from(simulation.tick()) + 1);
+        if let Some(industry) = config.industry {
+            // No crew exceeds the map, and no machines exceed the limit on capital.
+            let work = cells + u128::from(Config::CAPITAL_MAX);
+            let most = u128::from(industry.productivity) * work.isqrt() * 65 / 10_000 + 1;
+            grown += most * u128::from(industry.firms) * u128::from(simulation.tick());
+        }
         let source = grown + u128::from(config.agents) * u128::from(config.wealth);
         for good in 0..2 {
             let held: u128 = agents.iter().map(|agent| u128::from(agent.wealth[good])).sum();
@@ -225,8 +266,23 @@ impl Targets {
         let minted =
             government.map_or(0, |g| u128::from(g.mint) * u128::from(simulation.tick() / g.period));
         let money = minted + u128::from(config.agents) * u128::from(config.cash);
-        let held: u128 = agents.iter().map(|agent| u128::from(agent.cash)).sum();
-        assert!(held + u128::from(simulation.treasury()) <= money, "money came from nowhere");
+        let (firms, bank) = (simulation.firms(), simulation.bank());
+        let founded = config.industry.map_or(0, |i| u128::from(i.firms) * u128::from(i.cash))
+            + config.credit.map_or(0, |credit| u128::from(credit.reserve));
+        let owed =
+            firms.iter().map(|firm| u128::from(firm.debt)).sum::<u128>() + u128::from(bank.deficit);
+        let held: u128 = agents.iter().map(|agent| u128::from(agent.cash)).sum::<u128>()
+            + firms.iter().map(|firm| u128::from(firm.cash)).sum::<u128>()
+            + u128::from(simulation.treasury())
+            + u128::from(bank.vault);
+        assert!(held <= money + founded + owed, "money came from nowhere");
+        assert!(bank.vault == 0 || bank.deficit == 0, "a failed bank has money");
+        assert!(config.credit.is_some() || owed == 0, "debt without a bank");
+        for firm in firms {
+            let is_owned = agents.iter().any(|agent| Some(agent.id) == firm.owner);
+            assert_eq!(is_owned, !agents.is_empty(), "a firm without a living owner");
+            assert!(firm.capital > 0, "a firm without capital");
+        }
         assert!(government.is_some() || simulation.treasury() == 0, "nobody owns the treasury");
         let assessed = government.is_none_or(|g| simulation.tick().is_multiple_of(g.period));
         if assessed || config.market.is_none() {
@@ -235,7 +291,7 @@ impl Targets {
     }
 
     fn experiment(case: &mut Case, random: &mut Random) {
-        let mut text = Self::CORPUS[random.below(8) as usize].as_bytes().to_vec();
+        let mut text = Self::CORPUS[random.below(11) as usize].as_bytes().to_vec();
         for _ in 0..random.within(1, 4) {
             let length = u32::try_from(text.len()).expect("small files");
             let (a, b) = (random.below(length) as usize, random.below(length) as usize);
@@ -248,7 +304,7 @@ impl Targets {
                     text.splice(b..b, copied);
                 }
                 _ => {
-                    let value = Self::BOUNDARIES[random.below(20) as usize].to_string();
+                    let value = Self::BOUNDARIES[random.below(26) as usize].to_string();
                     let digits = (a..text.len()).find(|&i| text[i].is_ascii_digit()).unwrap_or(a);
                     text.splice(digits..=digits, value.into_bytes());
                 }
@@ -271,7 +327,7 @@ impl Targets {
     fn act(random: &mut Random) -> Action {
         let mut value = || match random.below(8) {
             0..5 => None,
-            5 => Some(Self::BOUNDARIES[random.below(20) as usize]),
+            5 => Some(Self::BOUNDARIES[random.below(26) as usize]),
             _ => Some(random.below(24)),
         };
         Action { path: value(), thrift: value(), markup: value() }

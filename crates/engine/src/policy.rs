@@ -28,6 +28,27 @@ impl Default for Market {
     }
 }
 
+/// Whose votes count how much.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Franchise {
+    /// One vote per person.
+    Person,
+    /// One vote per unit of money held.
+    Cash,
+}
+
+/// People set a flat income tax. At each assessment, those who earned less than the mean since
+/// the last one want it higher, and those who earned more want it lower.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Vote {
+    /// How far one vote moves the rate, in basis points.
+    pub step: u32,
+    /// Weight of each vote.
+    pub by: Franchise,
+}
+
 /// Taxes, transfers, and the right to create money. Rates are in basis points.
 ///
 /// Taxes round down to whole units of money. Start agents with many, or small ones vanish.
@@ -50,6 +71,8 @@ pub struct Government {
     pub below: Option<u32>,
     /// Most money created per period, and only to keep the promise.
     pub mint: u32,
+    /// Let people vote on the income tax. Without it the rates stay as they are.
+    pub vote: Option<Vote>,
 }
 
 impl Default for Government {
@@ -63,6 +86,7 @@ impl Default for Government {
             transfer: 0,
             below: None,
             mint: 0,
+            vote: None,
         }
     }
 }

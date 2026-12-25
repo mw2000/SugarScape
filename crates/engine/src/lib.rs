@@ -3,6 +3,9 @@
 mod action;
 pub use action::Action;
 
+mod bank;
+pub use bank::{Bank, Credit};
+
 mod barter;
 
 mod config;
@@ -16,13 +19,16 @@ pub use error::Error;
 
 mod family;
 
+mod industry;
+pub use industry::{Firm, Industry};
+
 mod market;
 
 mod model;
 pub use model::{Agent, Basket, Flows, Money, Origin};
 
 mod policy;
-pub use policy::{Auction, Government, Market};
+pub use policy::{Auction, Franchise, Government, Market, Vote};
 
 mod simulation;
 pub use simulation::Simulation;

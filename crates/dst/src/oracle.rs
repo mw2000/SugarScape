@@ -1,18 +1,26 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sugarscape_engine::{Action, Agent, Config, Flows, Government, Origin, Purpose, Simulation};
+use sugarscape_engine::{
+    Action, Agent, Bank, Config, Firm, Flows, Government, Origin, Purpose, Simulation,
+};
 
 /// The rules of `ARCHITECTURE.md`, written for obviousness: coordinates, maps, and full scans.
 #[derive(Debug)]
 pub struct Oracle {
     pub(crate) config: Config,
-    tick: u32,
+    pub(crate) tick: u32,
     pub(crate) goods: Vec<usize>,
     pub(crate) treasury: u64,
     identities: u32,
-    land: [Vec<u32>; 2],
+    pub(crate) land: [Vec<u32>; 2],
     capacities: [Vec<u32>; 2],
     pub(crate) agents: BTreeMap<u32, Agent>,
+    pub(crate) firms: Vec<Firm>,
+    pub(crate) bank: Bank,
+    pub(crate) prices: [u64; 2],
+    /// Money founded or issued by the government, less money lost. Below zero once more is lost
+    /// than that, because the bank creates money too.
+    base: i128,
     /// What each acting agent decided this tick, by identity.
     pub(crate) actions: BTreeMap<u32, Action>,
 }
@@ -44,6 +52,22 @@ impl Oracle {
         }
         assert_eq!(simulation.land(), &capacities, "land starts full");
         let (land, identities) = (capacities.clone(), config.agents);
+        let bank =
+            Bank { vault: config.credit.map_or(0, |credit| credit.reserve.into()), deficit: 0 };
+        let mut firms = Vec::new();
+        for owner in 0..config.industry.map_or(0, |industry| industry.firms) {
+            let industry = config.industry.expect("firms belong to an industry");
+            firms.push(Firm {
+                owner: Some(owner),
+                cash: industry.cash.into(),
+                stock: 0,
+                capital: industry.capital.into(),
+                debt: 0,
+            });
+        }
+        let base = agents.values().map(|agent| agent.cash).sum::<u64>()
+            + firms.iter().map(|firm| firm.cash).sum::<u64>()
+            + bank.vault;
         let oracle = Self {
             config,
             tick: 0,
@@ -53,6 +77,10 @@ impl Oracle {
             land,
             capacities,
             agents,
+            firms,
+            bank,
+            prices: [0; 2],
+            base: base.into(),
             actions: BTreeMap::new(),
         };
         oracle.compare(simulation);
@@ -64,9 +92,14 @@ impl Oracle {
         self.actions = self.agents.keys().copied().zip(actions.iter().copied()).collect();
         let mut flows = Flows::default();
         self.renew(shock, &mut flows);
-        self.migrate(engine);
+        let employed = match self.config.industry {
+            Some(industry) if !self.agents.is_empty() => self.hire(industry, engine, &mut flows),
+            _ => BTreeSet::new(),
+        };
+        self.migrate(&employed, engine);
         self.tick += 1;
-        self.live(&mut flows);
+        self.live(&employed, &mut flows);
+        self.inherit_firms(engine);
         if self.config.trade > 0 {
             self.trade(engine, &mut flows);
         }
@@ -76,11 +109,21 @@ impl Oracle {
         if let Some(market) = self.config.market {
             self.exchange(market, engine, &mut flows);
         }
-        if let Some(government) = self.config.government.clone()
+        if let Some(industry) = self.config.industry
+            && !self.agents.is_empty()
+        {
+            self.settle(industry, engine, &mut flows);
+        }
+        if let Some(mut government) = self.config.government.clone()
             && self.tick.is_multiple_of(government.period)
         {
+            if let Some(rate) = self.elect(&government) {
+                government.income_tax = vec![[0, rate]];
+                self.config.government = Some(government.clone());
+            }
             self.govern(&government, &mut flows);
         }
+        self.base += i128::from(flows.money.issued) - i128::from(flows.money.lost);
         flows
     }
 
@@ -96,10 +139,10 @@ impl Oracle {
         }
     }
 
-    fn migrate(&mut self, engine: &Simulation) {
+    fn migrate(&mut self, employed: &BTreeSet<u32>, engine: &Simulation) {
         let occupied: BTreeSet<u32> = self.agents.values().map(|agent| agent.position).collect();
         let mut contests: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
-        for agent in self.agents.values() {
+        for agent in self.agents.values().filter(|agent| !employed.contains(&agent.id)) {
             let path = self.actions.get(&agent.id).and_then(|action| action.path);
             let target = match path {
                 Some(path) => {
@@ -167,14 +210,15 @@ impl Oracle {
         self.config.government = Some(policy);
     }
 
-    /// Harvest, eat, die, and inherit.
-    fn live(&mut self, flows: &mut Flows) {
+    /// Harvest unless employed, eat, die, and inherit.
+    fn live(&mut self, employed: &BTreeSet<u32>, flows: &mut Flows) {
         let mut dead = Vec::new();
         for (id, mut agent) in std::mem::take(&mut self.agents) {
             let mut starved = false;
             for &good in &self.goods {
                 let found = &mut self.land[good][agent.position as usize];
-                let harvest = u64::from(std::mem::take(found));
+                let harvest =
+                    if employed.contains(&id) { 0 } else { u64::from(std::mem::take(found)) };
                 let need = u64::from(agent.metabolism[good]);
                 flows.harvested[good] += harvest;
                 flows.consumed[good] += need.min(agent.wealth[good] + harvest);
@@ -373,6 +417,21 @@ impl Oracle {
         assert_eq!(simulation.tick(), self.tick);
         assert_eq!(simulation.treasury(), self.treasury, "treasury after {}", self.tick);
         assert_eq!(simulation.land(), &self.land, "land after tick {}", self.tick);
+        assert_eq!(simulation.firms(), self.firms, "firms after tick {}", self.tick);
+        assert_eq!(simulation.bank(), self.bank, "bank after tick {}", self.tick);
+        assert_eq!(simulation.prices(), self.prices, "prices after tick {}", self.tick);
+        assert_eq!(simulation.config(), &self.config, "policy after tick {}", self.tick);
+        let money = self.agents.values().map(|agent| agent.cash).sum::<u64>()
+            + self.firms.iter().map(|firm| firm.cash).sum::<u64>()
+            + self.treasury
+            + self.bank.vault;
+        let owed = self.firms.iter().map(|firm| firm.debt).sum::<u64>() + self.bank.deficit;
+        assert_eq!(
+            i128::from(money),
+            self.base + i128::from(owed),
+            "unbacked money after tick {}",
+            self.tick
+        );
         let agents: Vec<_> = self.agents.values().copied().collect();
         assert_eq!(simulation.agents(), agents, "agents after tick {}", self.tick);
         let cells: BTreeSet<_> = agents.iter().map(|agent| agent.position).collect();
@@ -380,7 +439,7 @@ impl Oracle {
     }
 
     /// Scan the whole map for cells in sight and rank them.
-    fn choose(&self, agent: &Agent, occupied: &BTreeSet<u32>) -> u32 {
+    pub(crate) fn choose(&self, agent: &Agent, occupied: &BTreeSet<u32>) -> u32 {
         let width = self.config.width;
         let (x, y) = (agent.position % width, agent.position / width);
         // With two goods, a unit counts by the agent's marginal rate of substitution.

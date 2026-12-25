@@ -25,6 +25,12 @@ pub enum Purpose {
     Heredity = 11,
     /// Precedence among equal prices.
     Auction = 12,
+    /// Precedence among workers who ask for the same wage.
+    Labor = 13,
+    /// Precedence among firms, in hiring and in selling.
+    Industry = 14,
+    /// Who takes over a firm without an heir. The entity is the firm.
+    Succession = 15,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

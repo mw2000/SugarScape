@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use sugarscape_engine::{Agent, Basket, Flows, Money, Simulation};
+use sugarscape_engine::{Agent, Basket, Flows, Simulation};
 
 /// End-of-tick stocks, within-tick flows and survivor wealth statistics.
 ///
@@ -10,54 +10,32 @@ pub struct Metrics {
     pub tick: u32,
     /// Number of survivors.
     pub population: u32,
+    /// What moved during the tick.
+    pub flows: Flows,
     /// Goods remaining on the landscape.
     pub available: Basket,
-    /// Goods transferred from landscape to agents.
-    pub harvested: Basket,
-    /// Goods metabolized by agents.
-    pub consumed: Basket,
-    /// Goods lost with departing agents.
-    pub expired: Basket,
-    /// Goods added to the landscape.
-    pub regenerated: Basket,
-    /// Goods removed from the landscape by the shock.
-    pub destroyed: Basket,
-    /// Goods passed from the dead to their children.
-    pub inherited: Basket,
-    /// Goods exchanged between neighbors.
-    pub traded: Basket,
-    /// Goods given to newborns by their parents.
-    pub endowed: Basket,
-    /// Goods sold at auction.
-    pub sold: Basket,
-    /// Money paid to the sellers of each good.
-    pub revenue: Basket,
     /// Money the government holds.
     pub treasury: u64,
-    /// Buyers to the treasury.
-    pub sales_tax: u64,
-    /// Sellers to the treasury.
-    pub income_tax: u64,
-    /// Holders of cash to the treasury.
-    pub wealth_tax: u64,
-    /// Heirs to the treasury.
-    pub estate_tax: u64,
-    /// Money of the heirless to the treasury.
-    pub escheated: u64,
-    /// The treasury to agents.
-    pub transferred: u64,
-    /// Money created for the treasury.
-    pub issued: u64,
-    /// Income tax forgiven for lack of cash.
-    pub uncollected: u64,
-    /// Transfers promised but not funded.
-    pub shortfall: u64,
-    /// Number of barter exchanges.
-    pub deals: u64,
-    /// Number of agents born this tick.
-    pub births: u32,
-    /// Number of agents that died this tick.
-    pub deaths: u32,
+    /// Flat rate or lowest bracket of the income tax in force, as a fraction.
+    pub income_tax_rate: f64,
+    /// Money firms hold.
+    pub tills: u64,
+    /// Goods firms hold.
+    pub stocks: Basket,
+    /// Capital of all firms.
+    pub capital: u64,
+    /// Capital per person.
+    pub mean_capital: f64,
+    /// Money firms owe.
+    pub debt: u64,
+    /// The bank's own money.
+    pub vault: u64,
+    /// The bank's uncovered losses.
+    pub deficit: u64,
+    /// Workers as a fraction of the population at the start of the tick.
+    pub employment_rate: f64,
+    /// Money paid per worker. Zero when nobody worked.
+    pub mean_wage: f64,
     /// Fraction of the starting population that died.
     pub death_rate: f64,
     /// Arithmetic mean of survivor sugar holdings.
@@ -98,24 +76,30 @@ impl Metrics {
     pub fn observe(simulation: &Simulation, flows: &Flows) -> Self {
         let sum = |land: &Vec<u32>| land.iter().map(|&units| u64::from(units)).sum();
         let available = simulation.land().each_ref().map(sum);
-        Self::measure(
-            simulation.tick(),
-            simulation.agents(),
-            available,
-            simulation.treasury(),
-            flows,
-        )
+        let config = simulation.config();
+        let brackets = config.government.as_ref().and_then(|g| g.income_tax.first());
+        let mut row = Self {
+            treasury: simulation.treasury(),
+            vault: simulation.bank().vault,
+            deficit: simulation.bank().deficit,
+            income_tax_rate: brackets.map_or(0.0, |&[_, rate]| f64::from(rate) / 1e4),
+            ..Self::measure(simulation.tick(), simulation.agents(), available, flows)
+        };
+        let goods = 1 + usize::from(config.spice.is_some());
+        for (number, firm) in simulation.firms().iter().enumerate() {
+            row.tills += firm.cash;
+            row.stocks[number % goods] += firm.stock;
+            row.capital += firm.capital;
+            row.debt += firm.debt;
+        }
+        row.mean_capital = approximate(row.capital.into()) / f64::from(row.population.max(1));
+        row
     }
 
-    /// Measure one tick without modifying the simulation or writing to disk.
+    /// Measure one tick of a population. Accounts of the treasury, the firms, and the bank are left
+    /// at zero.
     #[must_use]
-    pub fn measure(
-        tick: u32,
-        agents: &[Agent],
-        available: Basket,
-        treasury: u64,
-        flows: &Flows,
-    ) -> Self {
+    pub fn measure(tick: u32, agents: &[Agent], available: Basket, flows: &Flows) -> Self {
         let mut values: Vec<u64> = agents.iter().map(holdings).collect();
         let population = u32::try_from(values.len()).expect("survivor count fits u32");
         values.sort_unstable();
@@ -127,18 +111,6 @@ impl Metrics {
         let price = |good: usize| {
             approximate(flows.revenue[good].into()) / approximate(flows.sold[good].max(1).into())
         };
-        let Money {
-            sales_tax,
-            income_tax,
-            wealth_tax,
-            estate_tax,
-            escheated,
-            transferred,
-            issued,
-            uncollected,
-            shortfall,
-            ..
-        } = flows.money;
 
         let families: Vec<_> = agents
             .iter()
@@ -163,35 +135,25 @@ impl Metrics {
         let twice_lower = 2 * lower_total + u128::from(population % 2) * middle;
         let poor = values.partition_point(|&x| 4 * u128::from(x) < twice_median);
         let deaths = f64::from(flows.deaths);
+        let before = (n + deaths - f64::from(flows.births)).max(1.0);
 
         Self {
             tick,
             population,
+            flows: *flows,
             available,
-            harvested: flows.harvested,
-            consumed: flows.consumed,
-            expired: flows.expired,
-            regenerated: flows.regenerated,
-            destroyed: flows.destroyed,
-            inherited: flows.inherited,
-            traded: flows.traded,
-            endowed: flows.endowed,
-            sold: flows.sold,
-            revenue: flows.revenue,
-            treasury,
-            sales_tax,
-            income_tax,
-            wealth_tax,
-            estate_tax,
-            escheated,
-            transferred,
-            issued,
-            uncollected,
-            shortfall,
-            deals: flows.deals,
-            births: flows.births,
-            deaths: flows.deaths,
-            death_rate: deaths / (n + deaths - f64::from(flows.births)).max(1.0),
+            treasury: 0,
+            income_tax_rate: 0.0,
+            tills: 0,
+            stocks: [0; 2],
+            capital: 0,
+            mean_capital: 0.0,
+            debt: 0,
+            vault: 0,
+            deficit: 0,
+            employment_rate: f64::from(flows.employed) / before,
+            mean_wage: approximate(flows.money.wages.into()) / f64::from(flows.employed.max(1)),
+            death_rate: deaths / before,
             mean_wealth,
             median_wealth: approximate(twice_median) / 2.0,
             p10_wealth: decile(&values, 1),
@@ -220,10 +182,11 @@ impl Metrics {
         if b > 0.0 { ((a * sugar.ln() + b * spice.ln()) / (a + b)).exp() } else { sugar }
     }
 
-    /// Units of all goods gathered: total production.
+    /// Units of all goods gathered from the land and made by firms: total production.
     #[must_use]
     pub fn harvest(&self) -> f64 {
-        approximate(self.harvested.iter().map(|&units| u128::from(units)).sum())
+        let units = self.flows.harvested.iter().chain(&self.flows.produced);
+        approximate(units.map(|&units| u128::from(units)).sum())
     }
 }
 

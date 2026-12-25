@@ -5,12 +5,26 @@ use tracing::{Span, field, info, instrument};
 use crate::draws::{Draws, Purpose};
 use crate::family::Estate;
 use crate::terrain::Terrain;
-use crate::{Action, Agent, Basket, Config, Error, Flows};
+use crate::{Action, Agent, Bank, Basket, Config, Error, Firm, Flows};
 
 /// Nobody stands on the cell and nobody has claimed it.
 pub(crate) const VACANT: u32 = u32::MAX;
 /// An agent stands on the cell. Any other value is the slot of the leading claimant.
 pub(crate) const OCCUPIED: u32 = u32::MAX - 1;
+
+/// Every stock of goods, capital, money, and debt, by who holds it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Books {
+    land: Basket,
+    hands: Basket,
+    stocks: Basket,
+    capital: u64,
+    /// Money of agents, then of firms.
+    cash: [u64; 2],
+    treasury: u64,
+    bank: Bank,
+    debt: u64,
+}
 
 /// One independent economy.
 #[derive(Clone, Debug)]
@@ -27,7 +41,7 @@ pub struct Simulation {
     /// Per cell: `VACANT`, `OCCUPIED`, or within a step the slot of a claimant or occupant.
     pub(crate) sites: Vec<u32>,
     /// Per agent slot: the cell proposed this tick.
-    proposals: Vec<u32>,
+    pub(crate) proposals: Vec<u32>,
     /// Highest price and slot of every buyer, best first, during an auction.
     pub(crate) bids: Vec<(u64, u32)>,
     /// Lowest price and slot of every seller, best first, during an auction.
@@ -38,18 +52,26 @@ pub struct Simulation {
     pub(crate) terms: Vec<[u32; 2]>,
     /// Money the government holds.
     pub(crate) treasury: u64,
+    pub(crate) firms: Vec<Firm>,
+    pub(crate) bank: Bank,
+    /// Money paid per unit of each good when it was last sold, falling while none is. Zero
+    /// before the first sale, and in a world without firms.
+    pub(crate) prices: Basket,
+    /// Firms in this tick's order of precedence.
+    pub(crate) turns: Vec<u32>,
+    /// Per firm: workers this tick.
+    pub(crate) crews: Vec<u64>,
+    /// Per agent slot before the dead leave: whether the agent works for a firm this tick. Empty
+    /// in a world without firms.
+    pub(crate) employed: Vec<bool>,
     /// Estates of this tick's dead, sorted by identity.
     pub(crate) estates: Vec<Estate>,
     /// Draw and slot of every agent, highest first, while neighbors deal with each other.
     pub(crate) order: Vec<(u64, u32)>,
     /// Per agent slot: whether the agent became a parent this tick.
     pub(crate) mated: Vec<bool>,
-    /// All goods on land and in hands, as of the last audit.
-    stock: [Basket; 2],
-    /// All money in hands, as of the last audit.
-    cash: u64,
-    /// Money in the treasury, as of the last audit.
-    reserve: u64,
+    /// As of the last audit.
+    books: Books,
 }
 
 impl Simulation {
@@ -80,20 +102,33 @@ impl Simulation {
             })
             .collect();
         let capacities = Terrain::capacities(&config);
-        let identities = config.agents;
-        Ok(Self::assemble(config, 0, identities, 0, capacities.clone(), capacities, agents))
+        let firms = config.industry.map_or(Vec::new(), |industry| {
+            let found = |owner| Firm {
+                owner: Some(owner),
+                cash: industry.cash.into(),
+                stock: 0,
+                capital: industry.capital.into(),
+                debt: 0,
+            };
+            (0..industry.firms).map(found).collect()
+        });
+        let vault = config.credit.map_or(0, |credit| credit.reserve.into());
+        let state = State {
+            tick: 0,
+            identities: config.agents,
+            treasury: 0,
+            bank: Bank { vault, deficit: 0 },
+            prices: [0; 2],
+            land: capacities.clone(),
+            agents,
+            firms,
+        };
+        Ok(Self::assemble(config, capacities, state))
     }
 
     /// Index a validated state.
-    pub(crate) fn assemble(
-        config: Config,
-        tick: u32,
-        identities: u32,
-        treasury: u64,
-        land: [Vec<u32>; 2],
-        capacities: [Vec<u32>; 2],
-        agents: Vec<Agent>,
-    ) -> Self {
+    pub(crate) fn assemble(config: Config, capacities: [Vec<u32>; 2], state: State) -> Self {
+        let State { tick, identities, treasury, bank, prices, land, agents, firms } = state;
         let mut sites = vec![VACANT; land[0].len()];
         for agent in &agents {
             let site = &mut sites[agent.position as usize];
@@ -114,15 +149,18 @@ impl Simulation {
             wishes: Vec::new(),
             terms: Vec::new(),
             treasury,
+            firms,
+            bank,
+            prices,
+            turns: Vec::new(),
+            crews: Vec::new(),
+            employed: Vec::new(),
             estates: Vec::new(),
             order: Vec::new(),
             mated: Vec::new(),
-            stock: [[0; 2]; 2],
-            cash: 0,
-            reserve: treasury,
+            books: Books::default(),
         };
-        simulation.stock = simulation.count();
-        simulation.cash = simulation.count_cash();
+        simulation.books = simulation.count();
         simulation
     }
 
@@ -142,6 +180,25 @@ impl Simulation {
     #[must_use]
     pub fn treasury(&self) -> u64 {
         self.treasury
+    }
+
+    /// All firms, in the order of their numbers. The first good is made by the first of them.
+    #[must_use]
+    pub fn firms(&self) -> &[Firm] {
+        &self.firms
+    }
+
+    /// The bank's account, empty in a world without one.
+    #[must_use]
+    pub fn bank(&self) -> Bank {
+        self.bank
+    }
+
+    /// What firms expect a unit of each good to sell for. Zero before the first sale, and in a
+    /// world without firms.
+    #[must_use]
+    pub fn prices(&self) -> Basket {
+        self.prices
     }
 
     /// Living agents, sorted by identity.
@@ -214,9 +271,17 @@ impl Simulation {
         let mut flows = Flows::default();
         self.renew(shock, &mut flows);
         self.propose(actions);
+        // Without people, firms stand still.
+        if let Some(industry) = self.config.industry.filter(|_| !self.agents.is_empty()) {
+            self.employ(industry, actions, &mut flows);
+        }
+        self.claim();
         self.settle(next, &mut flows);
         if !self.estates.is_empty() {
             self.bequeath(&mut flows);
+        }
+        if flows.deaths > 0 {
+            self.succeed();
         }
         self.treasury += flows.money.estate_tax + flows.money.escheated;
         if self.config.trade > 0 || self.config.fertility.is_some() {
@@ -225,6 +290,9 @@ impl Simulation {
         if let Some(market) = self.config.market {
             self.exchange(market, &mut flows);
             self.treasury += flows.money.sales_tax;
+        }
+        if let Some(industry) = self.config.industry.filter(|_| !self.agents.is_empty()) {
+            self.reckon(industry.cash, &mut flows);
         }
         if self.config.government.as_ref().is_some_and(|g| next.is_multiple_of(g.period)) {
             self.govern(&mut flows);
@@ -255,7 +323,7 @@ impl Simulation {
         }
     }
 
-    /// Everyone without a path chooses from the same image of the world; the best claim on a cell stands.
+    /// Everyone without a path chooses from the same image of the world.
     #[instrument(level = "trace", skip_all)]
     fn propose(&mut self, actions: &[Action]) {
         self.proposals.clear();
@@ -275,6 +343,14 @@ impl Simulation {
                 })
             };
             self.proposals.push(target);
+        }
+    }
+
+    /// The best claim on each cell stands.
+    #[instrument(level = "trace", skip_all)]
+    fn claim(&mut self) {
+        for (slot, agent) in (0_u32..).zip(&self.agents) {
+            let target = self.proposals[slot as usize];
             if target == agent.position {
                 continue;
             }
@@ -308,7 +384,7 @@ impl Simulation {
     /// Move the winners, then harvest, metabolize, and take away the dead.
     #[instrument(level = "trace", skip_all)]
     fn settle(&mut self, next: u32, flows: &mut Flows) {
-        let Self { config, land, agents, sites, proposals, estates, .. } = self;
+        let Self { config, land, agents, sites, proposals, estates, employed, .. } = self;
         assert_eq!(agents.len(), proposals.len());
         assert!(estates.is_empty(), "the last tick settled its estates");
         let goods = config.goods();
@@ -320,9 +396,14 @@ impl Simulation {
                 sites[target as usize] = OCCUPIED;
                 agent.position = target;
             }
+            let works = employed.get(slot as usize).is_some_and(|&works| works);
             let mut survives = next - agent.born < agent.lifespan;
             for good in 0..goods {
-                let harvest = u64::from(std::mem::take(&mut land[good][agent.position as usize]));
+                let harvest = if works {
+                    0
+                } else {
+                    u64::from(std::mem::take(&mut land[good][agent.position as usize]))
+                };
                 let held = agent.wealth[good] + harvest;
                 let eaten = held.min(agent.metabolism[good].into());
                 agent.wealth[good] = held - eaten;
@@ -374,54 +455,100 @@ impl Simulation {
         self.order.sort_unstable_by_key(|&rank| Reverse(rank));
     }
 
-    /// Recount everything, reconcile land and hands with the flows of each good, and hands and
-    /// treasury with the flows of money, each on its own.
+    /// Recount everything, and reconcile each account on its own with the recorded flows.
     #[instrument(level = "trace", skip_all)]
     fn audit(&mut self, flows: &Flows) {
-        let closing = self.count();
+        let (opening, closing, money) = (self.books, self.count(), &flows.money);
         for good in 0..2 {
-            let [land, hands] = [0, 1].map(|account: usize| self.stock[account][good]);
             assert_eq!(
-                land + flows.regenerated[good],
-                closing[0][good] + flows.destroyed[good] + flows.harvested[good],
+                opening.land[good] + flows.regenerated[good],
+                closing.land[good] + flows.destroyed[good] + flows.harvested[good],
                 "land does not reconcile for good {good}: {flows:?}"
             );
             assert_eq!(
-                hands + flows.harvested[good],
-                closing[1][good] + flows.consumed[good] + flows.expired[good],
+                opening.hands[good] + flows.harvested[good] + flows.supplied[good],
+                closing.hands[good] + flows.consumed[good] + flows.expired[good],
                 "hands do not reconcile for good {good}: {flows:?}"
             );
+            assert_eq!(
+                opening.stocks[good] + flows.produced[good],
+                closing.stocks[good] + flows.supplied[good] + flows.invested[good],
+                "firms' stocks do not reconcile for good {good}: {flows:?}"
+            );
         }
-        self.stock = closing;
-
-        let (cash, money) = (self.count_cash(), &flows.money);
         let duties = money.sales_tax + money.income_tax + money.wealth_tax + money.estate_tax;
         let receipts = duties + money.escheated;
-        assert_eq!(
-            self.cash + money.transferred,
-            cash + receipts + money.lost,
-            "cash does not reconcile: {flows:?}"
-        );
-        assert_eq!(
-            self.reserve + receipts + money.issued,
-            self.treasury + money.transferred,
-            "the treasury does not reconcile: {flows:?}"
-        );
-        (self.cash, self.reserve) = (cash, self.treasury);
-    }
-
-    fn count_cash(&self) -> u64 {
-        self.agents.iter().map(|agent| agent.cash).sum()
-    }
-
-    /// Goods on land, then in hands.
-    fn count(&self) -> [Basket; 2] {
-        let mut hands = [0; 2];
-        for agent in &self.agents {
-            for (total, held) in hands.iter_mut().zip(agent.wealth) {
-                *total += held;
-            }
+        let earned = money.wages + money.dividends + money.distributed;
+        let accounts = [
+            (
+                "capital",
+                opening.capital + flows.invested.iter().sum::<u64>(),
+                closing.capital + flows.worn,
+            ),
+            (
+                "cash",
+                opening.cash[0] + money.transferred + earned,
+                closing.cash[0] + receipts + money.lost + money.takings,
+            ),
+            (
+                "the treasury",
+                opening.treasury + receipts + money.issued,
+                closing.treasury + money.transferred,
+            ),
+            (
+                "firms' cash",
+                opening.cash[1] + money.takings + money.lent,
+                closing.cash[1] + money.wages + money.dividends + money.interest + money.repaid,
+            ),
+            (
+                "the vault",
+                opening.bank.vault + money.interest,
+                closing.bank.vault + money.distributed + money.covered,
+            ),
+            (
+                "the bank's deficit",
+                opening.bank.deficit + money.defaulted,
+                closing.bank.deficit + money.covered,
+            ),
+            ("debt", opening.debt + money.lent, closing.debt + money.repaid + money.defaulted),
+        ];
+        for (account, sources, uses) in accounts {
+            assert_eq!(sources, uses, "{account} does not reconcile: {flows:?}");
         }
-        [self.land.each_ref().map(|land| land.iter().map(|&units| u64::from(units)).sum()), hands]
+        self.books = closing;
     }
+
+    fn count(&self) -> Books {
+        let sum = |land: &Vec<u32>| land.iter().map(|&units| u64::from(units)).sum();
+        let mut books = Books {
+            land: self.land.each_ref().map(sum),
+            treasury: self.treasury,
+            bank: self.bank,
+            ..Books::default()
+        };
+        for agent in &self.agents {
+            books.hands[0] += agent.wealth[0];
+            books.hands[1] += agent.wealth[1];
+            books.cash[0] += agent.cash;
+        }
+        for (number, firm) in self.firms.iter().enumerate() {
+            books.stocks[number % self.config.goods()] += firm.stock;
+            books.capital += firm.capital;
+            books.cash[1] += firm.cash;
+            books.debt += firm.debt;
+        }
+        books
+    }
+}
+
+/// What changes from tick to tick, apart from the policy in the configuration.
+pub(crate) struct State {
+    pub(crate) tick: u32,
+    pub(crate) identities: u32,
+    pub(crate) treasury: u64,
+    pub(crate) bank: Bank,
+    pub(crate) prices: Basket,
+    pub(crate) land: [Vec<u32>; 2],
+    pub(crate) agents: Vec<Agent>,
+    pub(crate) firms: Vec<Firm>,
 }

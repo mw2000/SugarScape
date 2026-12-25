@@ -8,9 +8,10 @@ of operations is part of the model; see `ARCHITECTURE.md`.
 
 The engine reads no clock, disk, environment, or ambient randomness. It emits
 tracing spans but installs no subscriber: `step`, `snapshot`, `fingerprint`,
-and `restore` at debug, and the phases `renew`, `propose`, `settle`,
-`bequeath`, `trade`, `breed`, `exchange`, `govern`, and `audit` at trace.
+and `restore` at debug, and the phases `renew`, `propose`, `employ`, `claim`,
+`settle`, `bequeath`, `trade`, `breed`, `exchange`, `reckon`, `govern`, and
+`audit` at trace.
 
-Every tick recounts both goods, on land and in hands, and all money, in hands
-and in the treasury, and panics if they do not reconcile with the recorded flows. Limits on `Config` keep that arithmetic
-inside `u64`; a world refuses to step past `Config::TICKS_MAX`.
+Every tick recounts all goods, capital, money, and debt, by who holds them, and
+panics if any account does not reconcile with the recorded flows. Limits on
+`Config` keep that arithmetic inside `u64`; a world refuses to step past `Config::TICKS_MAX`.

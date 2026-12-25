@@ -1,14 +1,14 @@
 # Sugarscape
 
 A deterministic artificial economy in Rust. Agents with limited sight compete
-for sugar and spice on a grid, eat, barter with neighbors, trade at auction, pay
-taxes, have children, and leave them what they own. Any run can be repeated bit for bit,
+for sugar and spice on a grid, eat, barter with neighbors, trade at auction,
+work for firms, pay taxes, have children, and leave them what they own. Any run can be repeated bit for bit,
 branched from a snapshot, and compared with a counterfactual over many seeds.
 
 It starts from Epstein and Axtell's *Growing Artificial Societies* (1996) and
 replaces an earlier Python model, kept in [`legacy/`](legacy). The aim is a
 laboratory for artificial economies; today it covers goods, families, markets,
-and taxes.
+firms, a bank, and taxes.
 
 ## Run it
 
@@ -42,19 +42,22 @@ two goods, regrowth, shocks, synchronous conflict resolution, metabolism,
 death, births paid for by parents, inheritance, bilateral barter at whole-unit
 prices, money, uniform-price and discriminatory call auctions, taxes on sales,
 income, wealth and estates, universal or targeted transfers paid from a real
-treasury, money creation, audited accounts of each good and of money, snapshots,
+treasury, money creation, firms that hire at a labor auction, invest, and can
+automate, a bank that lends by creating money and can fail, votes on an income
+tax, audited accounts of goods, capital, money and debt, snapshots,
 replay, paired experiments, sweeps, inequality, welfare and mobility statistics,
 and Parquet output. Python bindings offer batches of worlds, Gymnasium and
 PettingZoo environments, and planners that set taxes. Everything beyond one good
 and death is off unless an experiment sets it.
 
-Not started: credit, firms, public goods, and parallelism within one world.
+Not started: public goods, credit between agents, and several jurisdictions.
 [`ROADMAP.md`](ROADMAP.md) lists what each must prove before it is accepted.
 
 Other limits: agents decide only where to go, how much to value money, and what
 to demand on a sale, and barter and have children by rule; all founders start
 at age zero, nobody replaces the dead in a world without births, and the
-auction ignores distance.
+auctions ignore distance. Firms follow fixed rules, never enter or exit, and
+make the same goods as the land.
 
 ## Python
 

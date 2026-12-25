@@ -38,6 +38,8 @@ ECONOMY = {
     "cash": 1000,
     "market": {"rounds": 3},
     "government": {"transfer": 100, "period": 5, "income_tax": [[0, 1000]]},
+    "industry": {"firms": 3, "cash": 0},
+    "credit": {"reserve": 5000},
 }
 FORAGING = {"width": 16, "height": 16, "agents": 40}
 CHOICES = {"income_tax": [[], [[0, 2500]]], "sales_tax": [0, 500, 2000]}
@@ -155,14 +157,19 @@ def vectors() -> None:
 
 def command_line(program: str) -> None:
     """Reach the states that the command line records, tick by tick from the same seeds."""
-    rows = [f"{key} = {json.dumps(value)}" for key, value in ECONOMY.items() if key != "market"]
-    rows = [row for row in rows if not row.startswith("government")]
+    rows = [
+        f"{key} = {json.dumps(value)}"
+        for key, value in ECONOMY.items()
+        if not isinstance(value, dict)
+    ]
     study = "\n".join(
         [
             'version = 1\nname = "bridge"\nticks = 60\nseed = 4\nreplications = 2\n[world]',
             *rows,
             "market = { rounds = 3 }",
             "government = { transfer = 100, period = 5, income_tax = [[0, 1000]] }",
+            "industry = { firms = 3, cash = 0 }",
+            "credit = { reserve = 5000 }",
             '[[arms]]\nname = "only"\n',
         ]
     )

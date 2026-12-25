@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use serde_json::{Value, json};
-use sugarscape_engine::{Auction, Config, Government, Landscape, Market};
+use sugarscape_engine::{
+    Auction, Config, Credit, Franchise, Government, Industry, Landscape, Market, Vote,
+};
 
 /// Input generator, independent of the engine's randomness.
 #[derive(Debug)]
@@ -57,14 +59,18 @@ impl Case {
             thrift: random.within(1, 8),
         });
         let government = (cash > 0 && random.below(4) > 0).then(|| Self::government(random));
+        let agents = match random.below(6) {
+            0 => 1,
+            1 => cells,
+            _ => random.within(1, cells),
+        };
+        let industry =
+            (market.is_some() && random.below(4) > 0).then(|| Self::industry(agents, random));
+        let credit = (industry.is_some() && random.below(3) > 0).then(|| Self::credit(random));
         let config = Config {
             width,
             height,
-            agents: match random.below(6) {
-                0 => 1,
-                1 => cells,
-                _ => random.within(1, cells),
-            },
+            agents,
             capacity,
             regrowth: random.within(1, capacity),
             lifespan: [lifespan, lifespan + random.below(12)],
@@ -78,11 +84,61 @@ impl Case {
             cash,
             market,
             government,
+            industry,
+            credit,
             torus: random.below(2) == 1,
             landscape: [Landscape::Peaks, Landscape::Scattered][random.below(2) as usize],
             seed,
         };
         Self { config, shocks: Vec::new(), input: Value::Null }
+    }
+
+    /// Draw firms, often poor or fragile ones.
+    fn industry(agents: u32, random: &mut Random) -> Industry {
+        Industry {
+            firms: random.within(1, agents.min(5)),
+            cash: random.below(3) * random.below(200),
+            capital: random.within(1, 200),
+            productivity: random.within(1, 100_000),
+            depreciation: match random.below(4) {
+                0 => 0,
+                1 => Government::WHOLE - 1,
+                _ => random.within(1, 3_000),
+            },
+            automation: match random.below(4) {
+                0 | 1 => 0,
+                2 => random.within(1, 500),
+                _ => random.within(1, Government::WHOLE),
+            },
+            arrival: random.below(20),
+        }
+    }
+
+    /// Draw a bank, often one that cannot survive its loans.
+    fn credit(random: &mut Random) -> Credit {
+        Credit {
+            reserve: random.within(1, 2_000),
+            leverage: random.within(1, 8),
+            interest: match random.below(4) {
+                0 => 0,
+                1 => random.within(1, Government::WHOLE),
+                _ => random.within(1, 500),
+            },
+            collateral: match random.below(3) {
+                0 => Government::WHOLE,
+                _ => random.within(0, Government::WHOLE),
+            },
+        }
+    }
+
+    /// Draw a policy that a government bound by a constitution can enact.
+    pub(crate) fn reform(constitution: &Government, random: &mut Random) -> Government {
+        let mut policy = Self::government(random);
+        if constitution.vote.is_some() {
+            policy.income_tax = vec![[0, random.within(0, Government::WHOLE)]];
+        }
+        let Government { period, mint, vote, .. } = *constitution;
+        Government { period, mint, vote, ..policy }
     }
 
     /// Draw a policy, often an extreme one.
@@ -95,15 +151,24 @@ impl Case {
         let [sales_tax, wealth_tax, estate_tax, low, high] = [(); 5].map(|()| rate());
         let from = random.below(20);
         let brackets = [[from, low], [from + random.within(1, 60), high]];
+        let vote = (random.below(3) == 0).then(|| Vote {
+            step: random.within(1, 6_000),
+            by: [Franchise::Person, Franchise::Cash][random.below(2) as usize],
+        });
+        let mut income_tax = brackets[..random.below(3) as usize].to_vec();
+        if vote.is_some() {
+            income_tax = vec![[0, high]; random.below(2) as usize];
+        }
         Government {
             period: random.within(1, 7),
             sales_tax,
-            income_tax: brackets[..random.below(3) as usize].to_vec(),
+            income_tax,
             wealth_tax,
             estate_tax,
             transfer: random.within(0, 60),
             below: (random.below(2) == 0).then(|| random.within(1, 200)),
             mint: if random.below(2) == 0 { 0 } else { random.within(1, 500) },
+            vote,
         }
     }
 }

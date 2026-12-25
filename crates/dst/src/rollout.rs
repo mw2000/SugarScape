@@ -128,8 +128,7 @@ impl Rollout {
         let stranger = Simulation::new(stranger).expect("a larger capacity is valid");
         assert!(batch.load(0, stranger).is_err(), "a world of another kind passed");
         if let Some(constitution) = &config.government {
-            let mut policy = Case::government(random);
-            (policy.period, policy.mint) = (constitution.period, constitution.mint);
+            let policy = Case::reform(constitution, random);
             batch.enact(last, policy.clone()).expect("a lawful policy");
             twins[last].enact(policy).expect("a lawful policy");
         }
@@ -139,7 +138,8 @@ impl Rollout {
         for (index, (twin, scores)) in twins.iter_mut().zip(scores).enumerate() {
             let mut harvest = 0;
             for _ in 0..ticks {
-                harvest += twin.step(0).expect("few ticks").harvested.iter().sum::<u64>();
+                let flows = twin.step(0).expect("few ticks");
+                harvest += flows.harvested.iter().chain(&flows.produced).sum::<u64>();
             }
             assert_eq!(batch.simulation(index).fingerprint(), twin.fingerprint(), "{index}");
             let founders = f64::from(config.agents);

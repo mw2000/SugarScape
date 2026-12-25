@@ -1,0 +1,229 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use sugarscape_engine::{Agent, Credit, Flows, Industry, Purpose, Simulation};
+
+use crate::Oracle;
+
+/// Firms and the bank: every worker, unit, and loan one at a time.
+impl Oracle {
+    /// Fill jobs one by one, produce, and return who has one.
+    pub(crate) fn hire(
+        &mut self,
+        industry: Industry,
+        engine: &Simulation,
+        flows: &mut Flows,
+    ) -> BTreeSet<u32> {
+        let mut asks = BTreeMap::new();
+        for agent in self.agents.values() {
+            if let Some(wage) = self.least_wage(agent) {
+                let draw = engine.draw(Purpose::Labor, agent.id);
+                asks.insert((wage, (u64::MAX - draw, u32::MAX - agent.id)), agent.id);
+            }
+        }
+        let owed: u64 = self.firms.iter().map(|firm| firm.debt).sum();
+        let mut bids = BTreeMap::new();
+        for number in 0..industry.firms {
+            let firm = self.firms[number as usize];
+            let price = self.prices[self.product(number as usize)];
+            let credit = self.config.credit.map_or(0, |credit| {
+                let supported = self.bank.vault.min(credit.reserve.into());
+                let supported = supported * u64::from(credit.leverage);
+                let room = supported.saturating_sub(owed) / u64::from(industry.firms);
+                let pledge = u128::from(firm.capital * price) * u128::from(credit.collateral);
+                let pledge = u64::try_from(pledge / 10_000).expect("small worlds");
+                room.min(pledge.saturating_sub(firm.debt))
+            });
+            let mut offers: Vec<u64> = Vec::new();
+            // One more than there are, because a firm left wanting someone raises the wage.
+            for crew in 1..=asks.len() as u64 + 1 {
+                let [with, without] =
+                    [crew, crew - 1].map(|crew| self.output(industry, crew, firm.capital));
+                let worth = u128::from(price) * (with - without) / 100_000_000;
+                let worth = u64::try_from(worth).expect("small worlds");
+                offers.push(worth.min((firm.cash + credit) / crew));
+                let lowest = offers.iter().copied().min().expect("an offer");
+                if lowest == 0 {
+                    break;
+                }
+                let draw = engine.draw(Purpose::Industry, number);
+                bids.insert((lowest, (draw, number, u64::MAX - crew)), number);
+            }
+        }
+        let mut employed = BTreeSet::new();
+        let mut crews = vec![0; self.firms.len()];
+        if let Some((jobs, wage)) = Self::cross(bids, asks) {
+            for (offered, number, asked, id) in jobs {
+                assert!(asked <= wage && wage <= offered, "a job hurt someone");
+                let firm = &mut self.firms[number as usize];
+                if firm.cash < wage {
+                    let loan = wage - firm.cash;
+                    firm.debt += loan;
+                    firm.cash += loan;
+                    flows.money.lent += loan;
+                }
+                firm.cash -= wage;
+                self.pay(id, wage);
+                flows.money.wages += wage;
+                flows.employed += 1;
+                crews[number as usize] += 1;
+                assert!(employed.insert(id), "two jobs");
+            }
+        }
+        for (number, crew) in crews.into_iter().enumerate() {
+            self.make(industry, number, crew, flows);
+        }
+        employed
+    }
+
+    /// The harvest an agent gives up, in money, by trying every wage.
+    fn least_wage(&self, agent: &Agent) -> Option<u64> {
+        let action = self.actions.get(&agent.id).copied().unwrap_or_default();
+        let hungry = |&good: &usize| agent.wealth[good] < u64::from(agent.metabolism[good]) + 1;
+        if action.path.is_some() || self.goods.iter().any(hungry) {
+            return None;
+        }
+        let occupied = self.agents.values().map(|agent| agent.position).collect();
+        let site = self.choose(agent, &occupied) as usize;
+        let thrift = action.thrift.or(self.config.market.map(|market| market.thrift));
+        let mut least = 0;
+        for &good in &self.goods {
+            let gain =
+                u64::from(agent.metabolism[good]) * u64::from(self.land[good][site]) * agent.cash;
+            let falls_short =
+                |wage: u64| wage * u64::from(thrift.expect("a market")) * agent.wealth[good] < gain;
+            least += if gain == 0 { 0 } else { Self::last(gain, falls_short) + 1 };
+        }
+        let least = least.max(1);
+        let markup = u64::from(action.markup.unwrap_or(0));
+        let is_low = |wage: u64| wage < least || (wage - least) * 10_000 < least * markup;
+        Some(Self::last(least * 200, is_low) + 1)
+    }
+
+    /// Output in parts of a hundred-millionth, as the largest number whose square fits.
+    fn output(&self, industry: Industry, crew: u64, capital: u64) -> u128 {
+        let root = |square: u128| {
+            let (mut low, mut high) = (0_u128, 1 << 60);
+            while high - low > 1 {
+                let middle = u128::midpoint(low, high);
+                if middle * middle <= square { low = middle } else { high = middle }
+            }
+            low
+        };
+        let machines =
+            if self.tick < industry.arrival { 0 } else { u128::from(industry.automation) };
+        let work = u128::from(crew) * 10_000 + machines * u128::from(capital);
+        let productivity = u128::from(industry.productivity);
+        root(root(u128::from(capital) * 100_000_000) * work * productivity * productivity)
+    }
+
+    fn make(&mut self, industry: Industry, number: usize, crew: u64, flows: &mut Flows) {
+        let good = self.product(number);
+        let mut firm = self.firms[number];
+        let made = self.output(industry, crew, firm.capital) / 100_000_000;
+        let made = u64::try_from(made).expect("small worlds");
+        flows.produced[good] += made;
+        firm.stock += made;
+        let left = firm.capital - Self::percent(firm.capital, industry.depreciation);
+        flows.worn += firm.capital - left;
+
+        let growth = if left < 10 { 1 } else { left / 10 };
+        let step = (firm.capital - left + growth).min(firm.stock).min((1 << 24) - left);
+        let more = self.output(industry, crew, left + step) - self.output(industry, crew, left);
+        // Compare what a unit adds per tick with what it costs per tick, both in full precision.
+        let rate = industry.depreciation + self.config.credit.map_or(0, |c| c.interest);
+        firm.capital = left;
+        if more * 10_000 >= u128::from(step) * u128::from(rate) * 100_000_000 {
+            firm.capital += step;
+            firm.stock -= step;
+            flows.invested[good] += step;
+        }
+        self.firms[number] = firm;
+    }
+
+    /// Close every firm's day, then the bank's.
+    pub(crate) fn settle(&mut self, industry: Industry, engine: &Simulation, flows: &mut Flows) {
+        for number in 0..self.firms.len() {
+            let mut firm = self.firms[number];
+            let rate = self.config.credit.map_or(0, |credit| credit.interest);
+            let due = (firm.debt * u64::from(rate)).div_ceil(10_000);
+            if due > firm.cash {
+                let loss = firm.debt - firm.cash;
+                flows.money.repaid += firm.cash;
+                flows.money.defaulted += loss;
+                flows.bankruptcies += 1;
+                let covered = loss.min(self.bank.vault);
+                flows.money.covered += covered;
+                self.bank.vault -= covered;
+                self.bank.deficit += loss - covered;
+                (firm.cash, firm.debt) = (0, 0);
+                firm.owner = self.winner(number, engine);
+                self.firms[number] = firm;
+                continue;
+            }
+            firm.cash -= due;
+            flows.money.interest += due;
+            let covered = due.min(self.bank.deficit);
+            flows.money.covered += covered;
+            self.bank.deficit -= covered;
+            self.bank.vault += due - covered;
+            // Every unit above the float goes to the bank while anything is owed.
+            while firm.cash > industry.cash.into() && firm.debt > 0 {
+                firm.cash -= 1;
+                firm.debt -= 1;
+                flows.money.repaid += 1;
+            }
+            let profit = firm.cash.saturating_sub(industry.cash.into());
+            firm.cash -= profit;
+            flows.money.dividends += profit;
+            self.pay(firm.owner.expect("an owner"), profit);
+            self.firms[number] = firm;
+        }
+        if let Some(Credit { reserve, .. }) = self.config.credit {
+            let everyone: Vec<u32> = self.agents.keys().copied().collect();
+            let people = everyone.len() as u64;
+            while self.bank.vault >= u64::from(reserve) + people {
+                self.bank.vault -= people;
+                flows.money.distributed += people;
+                for &id in &everyone {
+                    self.pay(id, 1);
+                }
+            }
+        }
+    }
+
+    /// Find new owners for the firms of the dead.
+    pub(crate) fn inherit_firms(&mut self, engine: &Simulation) {
+        for number in 0..self.firms.len() {
+            let Some(owner) = self.firms[number].owner else { continue };
+            if self.agents.contains_key(&owner) {
+                continue;
+            }
+            let is_heir = |agent: &&Agent| {
+                self.config.inheritance
+                    && agent.origin.is_some_and(|origin| origin.parents.contains(&owner))
+            };
+            let heir = self.agents.values().find(is_heir).map(|agent| agent.id);
+            self.firms[number].owner = heir.or_else(|| self.winner(number, engine));
+        }
+    }
+
+    /// Whoever's equal part of the range of draws contains the draw.
+    fn winner(&self, number: usize, engine: &Simulation) -> Option<u32> {
+        let number = u32::try_from(number).expect("few firms");
+        let draw = u128::from(engine.draw(Purpose::Succession, number));
+        let people = self.agents.len() as u128;
+        (1..).zip(self.agents.keys()).find(|&(rank, _)| draw * people < rank << 64).map(|w| *w.1)
+    }
+
+    pub(crate) fn product(&self, number: usize) -> usize {
+        usize::from(self.goods.len() == 2 && !number.is_multiple_of(2))
+    }
+
+    fn pay(&mut self, id: u32, amount: u64) {
+        let agent = self.agents.get_mut(&id).expect("alive");
+        agent.cash += amount;
+        if self.config.government.is_some() {
+            agent.income += amount;
+        }
+    }
+}

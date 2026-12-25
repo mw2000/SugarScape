@@ -1,12 +1,19 @@
+use std::cmp::Ordering;
+
 use tracing::instrument;
 
-use crate::{Flows, Government, Simulation};
+use crate::{Agent, Flows, Franchise, Government, Simulation, Vote};
 
 impl Simulation {
-    /// Assess income, then cash, then keep the promised transfer as far as the treasury reaches.
+    /// Vote, assess income, then cash, then keep the promised transfer as far as the treasury reaches.
     #[instrument(level = "trace", skip_all)]
     pub(crate) fn govern(&mut self, flows: &mut Flows) {
-        let government = self.config.government.as_ref().expect("a government governs");
+        let government = self.config.government.as_mut().expect("a government governs");
+        if let Some(vote) = government.vote {
+            let rate = government.income_tax.first().map_or(0, |bracket| bracket[1]);
+            government.income_tax = vec![[0, Self::elect(vote, rate, &self.agents)]];
+        }
+        let government = &*government;
         let money = &mut flows.money;
         for agent in &mut self.agents {
             let due = government.income_due(std::mem::take(&mut agent.income));
@@ -36,5 +43,27 @@ impl Simulation {
         money.transferred = eligible * each;
         money.shortfall = promised - money.transferred;
         self.treasury -= money.transferred;
+    }
+
+    /// Move the rate one step to where more votes are. A tie leaves it.
+    fn elect(vote: Vote, rate: u32, agents: &[Agent]) -> u32 {
+        let total: u128 = agents.iter().map(|agent| u128::from(agent.income)).sum();
+        let (mut higher, mut lower) = (0, 0);
+        for agent in agents {
+            let weight = match vote.by {
+                Franchise::Person => 1,
+                Franchise::Cash => agent.cash,
+            };
+            match (u128::from(agent.income) * agents.len() as u128).cmp(&total) {
+                Ordering::Less => higher += weight,
+                Ordering::Greater => lower += weight,
+                Ordering::Equal => {}
+            }
+        }
+        match higher.cmp(&lower) {
+            Ordering::Less => rate.saturating_sub(vote.step),
+            Ordering::Greater => (rate + vote.step).min(Government::WHOLE),
+            Ordering::Equal => rate,
+        }
     }
 }

@@ -1,20 +1,27 @@
 use tracing::instrument;
 
+use crate::simulation::State;
 use crate::terrain::Terrain;
-use crate::{Agent, Auction, Config, Error, Government, Landscape, Market, Origin, Simulation};
+use crate::{
+    Agent, Auction, Bank, Config, Credit, Error, Firm, Franchise, Government, Industry, Landscape,
+    Market, Origin, Simulation, Vote,
+};
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 /// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
-const SETTINGS: usize = 32 + 2 * Government::BRACKETS_MAX;
-/// Magic, version, settings, the seed, tick, identities, population, and treasury.
-const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 3 * 4 + 8;
+const SETTINGS: usize = 45 + 2 * Government::BRACKETS_MAX;
+/// Magic, version, settings, the seed, tick, identities, population, treasury, the bank's two
+/// sides, and two prices.
+const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 3 * 4 + 5 * 8;
 /// One good on one cell.
 const SITE_BYTES: u64 = 4;
 /// Nine `u32` fields, two holdings, cash, income, and the wealth of the parents.
 const AGENT_BYTES: u64 = 9 * 4 + 5 * 8;
-/// Parent of a founder.
+/// Owner, cash, stock, capital, and debt.
+const FIRM_BYTES: u64 = 4 + 4 * 8;
+/// Parent of a founder, and owner of a firm in a world where nobody is alive.
 const NOBODY: u32 = u32::MAX;
 
 impl Simulation {
@@ -66,9 +73,13 @@ impl Simulation {
         }
         let (tick, identities, population) = (reader.u32()?, reader.u32()?, reader.u32()?);
         let treasury = reader.u64()?;
+        let bank = Bank { vault: reader.u64()?, deficit: reader.u64()? };
+        let prices = [reader.u64()?, reader.u64()?];
+        let companies = config.industry.map_or(0, |industry| industry.firms);
         let expected = HEADER_BYTES
             + SITE_BYTES * u64::from(config.cells()) * config.goods() as u64
-            + AGENT_BYTES * u64::from(population);
+            + AGENT_BYTES * u64::from(population)
+            + FIRM_BYTES * u64::from(companies);
         if body.len() as u64 != expected {
             return Err(Error::Snapshot("length does not match its header"));
         }
@@ -104,34 +115,90 @@ impl Simulation {
             }
             agents.push(agent);
         }
+        let firms: Vec<Firm> =
+            (0..companies).map(|_| reader.firm()).collect::<Result<_, Error>>()?;
         assert!(reader.0.is_empty(), "the length check covers every byte");
+        Self::check_firms(&firms, &agents)?;
         for good in 0..config.goods() {
             // Everything in the world was endowed, lay on the land at first, or has regrown.
             let grown: u64 = capacities[good].iter().map(|&capacity| u64::from(capacity)).sum();
             let source = u128::from(config.agents) * u128::from(config.wealth)
                 + u128::from(grown) * (u128::from(tick) + 1);
+            // Firms made the rest.
+            let output = config.industry.map_or(0, |industry| {
+                let output = u128::from(industry.output_max(config.cells()));
+                output * u128::from(industry.firms) * u128::from(tick)
+            });
             let held: u128 = agents.iter().map(|agent| u128::from(agent.wealth[good])).sum();
+            let makers = firms.iter().skip(good).step_by(config.goods());
+            let stored: u128 = makers.map(|firm| u128::from(firm.stock)).sum();
             let lying: u128 = land[good].iter().map(|&units| u128::from(units)).sum();
-            if held + lying > source {
+            if held + stored + lying > source + output {
                 return Err(Error::Snapshot("more goods than ever existed"));
             }
         }
-        // An assessment clears incomes, and each auction pays at most all money for one unit.
-        let money = config.money(tick);
+        let state = State { tick, identities, treasury, bank, prices, land, agents, firms };
+        Self::check_money(&config, &state)?;
+        Ok(Self::assemble(config, capacities, state))
+    }
+
+    fn check_money(config: &Config, state: &State) -> Result<(), Error> {
+        let State { tick, treasury, bank, prices, agents, firms, .. } = state;
+        // Every loan and every uncovered loss has money behind it that was created with it.
+        let owed =
+            firms.iter().map(|firm| u128::from(firm.debt)).sum::<u128>() + u128::from(bank.deficit);
+        if owed > config.credit.map_or(0, |credit| credit.limit().into()) {
+            return Err(Error::Snapshot("more debt than the bank can allow"));
+        }
+        if bank.vault > 0 && (bank.deficit > 0 || config.credit.is_none()) {
+            return Err(Error::Snapshot("impossible bank"));
+        }
+        // An assessment clears incomes. Each auction pays at most all money for one unit, and
+        // wages, dividends, and the bank at most all money once a tick.
+        let money = config.money(*tick) + config.credit.map_or(0, |credit| credit.limit());
         let assessed = config.government.as_ref().map_or(0, |g| u64::from(tick % g.period));
         let auctions = config.market.map_or(0, |m| u64::from(m.rounds) * config.goods() as u64);
-        let earned = money * assessed * auctions;
+        let salaries = config.industry.map_or(0, |_| 3);
+        let earned = money * assessed * (auctions + salaries);
         let cash: u128 = agents.iter().map(|agent| u128::from(agent.cash)).sum();
-        if cash + u128::from(treasury) > money.into() {
+        let tills: u128 = firms.iter().map(|firm| u128::from(firm.cash)).sum();
+        let everywhere = cash + tills + u128::from(*treasury) + u128::from(bank.vault);
+        if everywhere > u128::from(config.money(*tick)) + owed {
             return Err(Error::Snapshot("more money than ever existed"));
         }
-        if treasury > 0 && config.government.is_none() {
+        if *treasury > 0 && config.government.is_none() {
             return Err(Error::Snapshot("a treasury without a government"));
         }
         if agents.iter().any(|agent| agent.income > earned) {
             return Err(Error::Snapshot("impossible income"));
         }
-        Ok(Self::assemble(config, tick, identities, treasury, land, capacities, agents))
+        if (0..2).any(|good| {
+            let is_sold = config.industry.is_some() && good < config.goods();
+            prices[good] > if is_sold { money } else { 0 }
+        }) {
+            return Err(Error::Snapshot("impossible prices"));
+        }
+        Ok(())
+    }
+
+    fn check_firms(firms: &[Firm], agents: &[Agent]) -> Result<(), Error> {
+        for firm in firms {
+            let is_owned = match firm.owner {
+                Some(owner) => agents.binary_search_by_key(&owner, |agent| agent.id).is_ok(),
+                None => agents.is_empty(),
+            };
+            let checks = [
+                (is_owned, "a firm belongs to nobody alive"),
+                (
+                    (1..=u64::from(Config::CAPITAL_MAX)).contains(&firm.capital),
+                    "impossible capital",
+                ),
+            ];
+            if let Some((_, broken)) = checks.iter().find(|(holds, _)| !holds) {
+                return Err(Error::Snapshot(broken));
+            }
+        }
+        Ok(())
     }
 
     fn check(
@@ -215,6 +282,22 @@ impl Simulation {
         for slot in 0..Government::BRACKETS_MAX {
             put(brackets.get(slot).unwrap_or(&[0; 2]));
         }
+        let vote = government.and_then(|government| government.vote);
+        put(&vote.map_or([0; 2], |vote| [vote.step, u32::from(vote.by == Franchise::Cash)]));
+        put(&config.industry.map_or([0; 7], |industry| {
+            [
+                industry.firms,
+                industry.cash,
+                industry.capital,
+                industry.productivity,
+                industry.depreciation,
+                industry.automation,
+                industry.arrival,
+            ]
+        }));
+        put(&config.credit.map_or([0; 4], |credit| {
+            [credit.reserve, credit.leverage, credit.interest, credit.collateral]
+        }));
         put(&[u32::from(config.torus), u32::from(config.landscape == Landscape::Scattered)]);
         assert!(slots.next().is_none(), "every slot is used");
         settings
@@ -224,7 +307,8 @@ impl Simulation {
         let population = u32::try_from(self.agents.len()).expect("population fits u32");
         let length = HEADER_BYTES
             + SITE_BYTES * self.land.iter().map(|land| land.len() as u64).sum::<u64>()
-            + AGENT_BYTES * u64::from(population);
+            + AGENT_BYTES * u64::from(population)
+            + FIRM_BYTES * self.firms.len() as u64;
         let length = usize::try_from(length).expect("a snapshot fits in memory");
         let mut bytes = Vec::with_capacity(length + blake3::OUT_LEN);
         bytes.extend_from_slice(MAGIC);
@@ -236,7 +320,10 @@ impl Simulation {
         bytes.extend_from_slice(&self.tick.to_le_bytes());
         bytes.extend_from_slice(&self.identities.to_le_bytes());
         bytes.extend_from_slice(&population.to_le_bytes());
-        bytes.extend_from_slice(&self.treasury.to_le_bytes());
+        let Bank { vault, deficit } = self.bank;
+        for value in [self.treasury, vault, deficit, self.prices[0], self.prices[1]] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
         for value in self.land.iter().flatten() {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -257,6 +344,12 @@ impl Simulation {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
             for value in [agent.wealth[0], agent.wealth[1], agent.cash, agent.income, wealth] {
+                bytes.extend_from_slice(&value.to_le_bytes());
+            }
+        }
+        for firm in &self.firms {
+            bytes.extend_from_slice(&firm.owner.unwrap_or(NOBODY).to_le_bytes());
+            for value in [firm.cash, firm.stock, firm.capital, firm.debt] {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }
@@ -314,6 +407,9 @@ impl Reader<'_> {
             income_tax.push(self.range()?);
         }
         income_tax.truncate(brackets);
+        let (step, is_weighted) = (self.u32()?, self.flag()?);
+        let by = if is_weighted { Franchise::Cash } else { Franchise::Person };
+        let vote = (step > 0).then_some(Vote { step, by });
         let below = (below > 0).then_some(below);
         Ok((period > 0).then_some(Government {
             period,
@@ -324,7 +420,42 @@ impl Reader<'_> {
             transfer,
             below,
             mint,
+            vote,
         }))
+    }
+
+    fn industry(&mut self) -> Result<Option<Industry>, Error> {
+        let industry = Industry {
+            firms: self.u32()?,
+            cash: self.u32()?,
+            capital: self.u32()?,
+            productivity: self.u32()?,
+            depreciation: self.u32()?,
+            automation: self.u32()?,
+            arrival: self.u32()?,
+        };
+        Ok((industry.firms > 0).then_some(industry))
+    }
+
+    fn credit(&mut self) -> Result<Option<Credit>, Error> {
+        let credit = Credit {
+            reserve: self.u32()?,
+            leverage: self.u32()?,
+            interest: self.u32()?,
+            collateral: self.u32()?,
+        };
+        Ok((credit.reserve > 0).then_some(credit))
+    }
+
+    fn firm(&mut self) -> Result<Firm, Error> {
+        let owner = self.u32()?;
+        Ok(Firm {
+            owner: (owner != NOBODY).then_some(owner),
+            cash: self.u64()?,
+            stock: self.u64()?,
+            capital: self.u64()?,
+            debt: self.u64()?,
+        })
     }
 
     fn config(&mut self) -> Result<Config, Error> {
@@ -345,6 +476,8 @@ impl Reader<'_> {
             cash: self.u32()?,
             market: self.market()?,
             government: self.government()?,
+            industry: self.industry()?,
+            credit: self.credit()?,
             torus: self.flag()?,
             landscape: if self.flag()? { Landscape::Scattered } else { Landscape::Peaks },
             seed: self.u64()?,

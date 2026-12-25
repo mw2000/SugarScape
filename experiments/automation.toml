@@ -1,0 +1,29 @@
+# Who gains when machines can do the work? They arrive at tick 250, so until then the machines arm
+# shares the control's history. The productive arm has better firms from the start, which still need
+# people. Settings were chosen on seeds 101 to 106.
+version = 1
+name = "automation"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+credit = { reserve = 1000000 }
+industry = { cash = 5000, firms = 20 }
+
+[[arms]]
+name = "labor"
+
+[[arms]]
+name = "productive"
+world = { industry = { cash = 5000, firms = 20, productivity = 80000 } }
+
+[[arms]]
+name = "machines"
+world = { industry = { cash = 5000, firms = 20, automation = 200, arrival = 250 } }

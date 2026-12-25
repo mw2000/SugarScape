@@ -1,0 +1,31 @@
+# What does a bank add when firms cannot pay wages out of their own money? The rich arm gives them
+# that money instead. Settings were chosen on seeds 101 to 106.
+version = 1
+name = "credit"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+industry = { cash = 5000, firms = 20 }
+
+[[arms]]
+name = "unbanked"
+
+[[arms]]
+name = "bank"
+world = { credit = { reserve = 1000000 } }
+
+[[arms]]
+name = "dear"
+world = { credit = { reserve = 1000000, interest = 1000 } }
+
+[[arms]]
+name = "rich"
+world = { industry = { cash = 200000, firms = 20 } }

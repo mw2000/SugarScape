@@ -1,6 +1,6 @@
 # Architecture
 
-`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 3.
+`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 4.
 
 ## Why start again?
 
@@ -8,18 +8,33 @@ In `legacy/main.py` the constructor receives one draw per trait for the entire c
 
 ## ADR 1: the order of a tick
 
-Use contiguous row-major cells and living agents sorted by identity. Identities count up and are never reused. Founders get distinct cells, independent traits, age zero and the same endowment of each good and of money; cells start full. Sugar has terraces around two maxima. Spice, when configured, has them in the other two corners. The scattered map shuffles each good's capacities, so the two maps differ only in arrangement. Every mechanism after step 4 is off by default. Each tick:
+Use contiguous row-major cells and living agents sorted by identity. Identities count up and are never reused. Founders get distinct cells, independent traits, age zero and the same endowment of each good and of money; cells start full. Sugar has terraces around two maxima. Spice, when configured, has them in the other two corners. The scattered map shuffles each good's capacities, so the two maps differ only in arrangement. Hiring and every mechanism after step 5 are off by default. Each tick:
 
 1. **Renew.** Remove up to the shock amount of each good per cell, then grow to the local cap at the configured rate.
 2. **Propose.** From the same occupancy image, choose among home and vacant cells along four cardinal rays. Maximize value, then minimize distance, then row-major index. With one good, value is sugar. With two, it is `m1 * w2 * sugar + m2 * w1 * spice` for metabolisms `m` and holdings `w`: units weighted by the agent's marginal rate of substitution. An agent with a path of its own takes that instead, as in ADR 8. Occupants do not block sight. Bounded edges stop a ray; toroidal edges wrap.
-3. **Move.** The highest seeded priority wins each destination (larger ID breaks ties). Losers stay. No swaps or fallback search. This avoids order-dependent access to vacated land; index ties introduce a directional bias.
-4. **Live.** Harvest everything on the cell and eat up to metabolism. Agents left without any one good, or as old as their lifespan, die and leave the map.
-5. **Bequeath.** With inheritance, split each estate, good by good, equally among the children still alive after step 4; leftover units go to the eldest, one each. Without inheritance or heirs, destroy it. Cash with heirs pays the estate tax and is then split the same way; cash without heirs falls to the treasury, or is lost where there is no government.
-6. **Trade.** Every pair of agents on adjacent cells bargains once, as in ADR 5.
-7. **Breed.** In descending order of a seeded draw, each agent of fertile age holding more than one endowment of every good pairs with the eligible adjacent agent of the highest draw. Their child takes the free cell next to either of them with the most goods, then the lowest index; without one there is no birth. The parents pay the child's endowment, half each, the proposer the odd unit. The child takes each trait from either parent by a fair draw. Nobody has two children in a tick. There are no sexes. Newborns have no cash.
-8. **Exchange.** Auction sugar, then spice, against money among all agents, as in ADR 6. Repeat until a round sells nothing or the configured number of rounds is reached.
-9. **Govern.** When the number of the new tick is a multiple of the period, assess taxes and pay transfers, as in ADR 7.
-10. **Audit.** For each good, reconcile land (opening + regrown = closing + destroyed + harvested) and hands (opening + harvested = closing + consumed + expired) separately. Inheritance, trade, sales and endowments are transfers within hands, so any leak in them fails the second equation. Reconcile money the same way: agents (opening + transferred = closing + taxes + escheated + lost) and treasury (opening + taxes + escheated + issued = closing + transferred).
+3. **Hire.** Firms and agents without a path of their own meet at a labor auction, as in ADR 9. Those hired stay home. Firms then produce, wear out capital, and invest.
+4. **Move.** The highest seeded priority wins each destination (larger ID breaks ties). Losers stay. No swaps or fallback search. This avoids order-dependent access to vacated land; index ties introduce a directional bias.
+5. **Live.** Harvest everything on the cell, unless employed, and eat up to metabolism. Agents left without any one good, or as old as their lifespan, die and leave the map.
+6. **Bequeath.** With inheritance, split each estate, good by good, equally among the children still alive after step 5; leftover units go to the eldest, one each. Without inheritance or heirs, destroy it. Cash with heirs pays the estate tax and is then split the same way; cash without heirs falls to the treasury, or is lost where there is no government. A firm goes whole and untaxed to the eldest child, or else to anyone alive by lot.
+7. **Trade.** Every pair of agents on adjacent cells bargains once, as in ADR 5.
+8. **Breed.** In descending order of a seeded draw, each agent of fertile age holding more than one endowment of every good pairs with the eligible adjacent agent of the highest draw. Their child takes the free cell next to either of them with the most goods, then the lowest index; without one there is no birth. The parents pay the child's endowment, half each, the proposer the odd unit. The child takes each trait from either parent by a fair draw. Nobody has two children in a tick. There are no sexes. Newborns have no cash.
+9. **Exchange.** Auction sugar, then spice, against money among all agents and firms, as in ADR 6. Repeat until a round sells nothing or the configured number of rounds is reached.
+10. **Reckon.** Firms pay the bank and their owners, and the bank pays the public, as in ADR 10.
+11. **Govern.** When the number of the new tick is a multiple of the period, hold any vote, assess taxes and pay transfers, as in ADR 7.
+12. **Audit.** Recount every account and reconcile each on its own. Transfers within an account, such as inheritance, barter and sales between agents, appear in no equation, so any leak in them breaks one.
+
+| Account | Opening plus | equals closing plus |
+| --- | --- | --- |
+| land, per good | regrown | destroyed, harvested |
+| hands, per good | harvested, supplied | consumed, expired |
+| firms' stocks, per good | produced | supplied, invested |
+| capital | invested | worn |
+| agents' cash | transferred, wages, dividends, distributed | taxes, escheated, lost, takings |
+| firms' cash | takings, lent | wages, dividends, interest, repaid |
+| treasury | taxes, escheated, issued | transferred |
+| the bank's vault | interest | distributed, covered |
+| the bank's deficit | defaulted | covered |
+| debt | lent | repaid, defaulted |
 
 This differs from sequential activation and random replacement in [NetLogo](https://ccl.northwestern.edu/netlogo/models/Sugarscape3WealthDistribution), and from the book in that fertile neighbors need no opposite sex. Mortality selects survivors, so report population with inequality.
 
@@ -49,24 +64,50 @@ Money is a separate stock of whole units, not a good on the land. It enters the 
 
 Each auction trades at most one unit per agent. Everyone submits the highest price they would pay and the lowest they would accept, both computed as in ADR 5 at the rate after the deal, so a sale at any price between the two leaves both sides strictly better off. Orders are truthful by rule, not by strategy. A buyer's limit already covers the sales tax. The highest bids meet the lowest asks while they cross; equal prices go to the higher seeded draw. Nobody can match themselves, because an agent's bid is always below its own ask.
 
-`uniform` settles every pair at one price, the middle of the interval at which exactly the matched orders want to trade. `discriminatory` settles each pair at its own midpoint. The auction is global: unlike barter, it ignores distance and delivers at once. That is the strongest assumption in the model, and it is why a market is a separate setting. Costs of trading exist only as a sales tax.
+`uniform` settles every pair at one price, the middle of the interval at which exactly the matched orders want to trade. `discriminatory` settles each pair at its own midpoint. Firms sell alongside agents, as in ADR 9. The auction is global: unlike barter, it ignores distance and delivers at once. That is the strongest assumption in the model, and it is why a market is a separate setting. Costs of trading exist only as a sales tax.
 
 The oracle finds each limit by bisecting on willingness, lists every clearing price, and checks both gains in floating point.
 
 ## ADR 7: public accounts
 
-A government owns one account, the treasury, and can spend only what is in it. Its sources are taxes, cash without heirs, and money it creates up to `mint` per period; its only use is transfers. It cannot borrow, buy goods, or employ anyone, and there is one government per world.
+A government owns one account, the treasury, and can spend only what is in it. Its sources are taxes, cash without heirs, and money it creates up to `mint` per period; its only use is transfers. It cannot borrow, buy goods, or employ anyone, and there is one government per world. Firms pay no tax of their own.
 
-At each assessment every agent first pays income tax on its auction revenue since the last one, by marginal brackets, then wealth tax on the cash left. Sales tax and estate tax are collected as they arise. Income is revenue, not profit, and harvests, barter, transfers and bequests are not income. Taxes round down to whole units. Tax beyond an agent's cash is forgiven and reported as `uncollected`, so no one owes money.
+At each assessment every agent first pays income tax on its auction revenue, wages, dividends and payments from the bank since the last one, by marginal brackets, then wealth tax on the cash left. Sales tax and estate tax are collected as they arise. Income is revenue, not profit, and harvests, barter, transfers and bequests are not income. Taxes round down to whole units. Tax beyond an agent's cash is forgiven and reported as `uncollected`, so no one owes money.
 
 The promise is `transfer` per person, to everyone or to those with less cash than `below`. Money is created only if the treasury falls short of the promise. If the funds are still too small, everybody's payment is cut alike, the gap is reported as `shortfall`, and the indivisible remainder stays in the treasury. An unfunded basic income therefore cannot occur, unlike in the Python model.
 
 ## ADR 8: decisions from outside
 
-A tick accepts either no actions or one per living agent. An action can name a path, a thrift, a markup, or any part of these; what it leaves open follows the rules above, so a mixed population needs no second code path and no actions at all give the same history as before. Everything else stays involuntary: agents eat, bargain, bid and have children by rule. A thrift is this tick's weight of money in ADR 6, so it is a savings decision that cannot break an account. A markup raises the agent's lowest acceptable price by a share of it, rounded up, so a sale still leaves the seller better off. The rule sells at any acceptable price and ignores the income tax on it; the markup is what lets an agent respond.
+A tick accepts either no actions or one per living agent. An action can name a path, a thrift, a markup, or any part of these; what it leaves open follows the rules above, so a mixed population needs no second code path and no actions at all give the same history as before. Everything else stays involuntary: agents eat, bargain, bid and have children by rule. A thrift is this tick's weight of money in ADR 6, so it is a savings decision that cannot break an account. A markup raises the agent's lowest acceptable price by a share of it, rounded up, so a sale still leaves the seller better off. The rule sells at any acceptable price and ignores the income tax on it; the markup is what lets an agent respond. Thrift and markup also apply to the least acceptable wage, and an agent with a path does not look for work, so agents can respond to a tax by working less.
 
 Path 0 stays home. Path `1 + 4 * (distance - 1) + direction` leads along a ray, with directions west, east, north and south, so a number means the same for agents with different sight. An agent may name any free cell it sees. It still loses the cell to a claimant with a higher draw, and then stays. The engine refuses a whole tick for one illegal action and leaves the state unchanged. The batch above it turns a closed path into staying home, because the checkers of Gymnasium and PettingZoo sample without a mask.
 
-`enact` replaces a government's policy between ticks. The period and the mint are fixed when the world is founded: they are the budget rules a planner works under, and the bound on money in a snapshot depends on them. The policy in force is part of the state.
+`enact` replaces a government's policy between ticks. The period, the mint, and any vote are fixed when the world is founded: they are the budget rules a planner works under, and the bound on money in a snapshot depends on them. The policy in force is part of the state.
 
 Actions are not stored in a snapshot, and there is no file format for them. A learned run is reproduced by its policy and seeds, not by `replay`. Python exchanges whole tables with Rust, never single agents. Threads take whole worlds, as in ADR 3.
+
+## ADR 9: firms and a labor auction
+
+A fixed number of firms turn labor and capital into goods; with two goods they make them by turns. Output is `productivity * sqrt(work) * capital^(1/4)`, rounded down once per tick. Work is the crew plus `automation` times capital, so machines replace labor one for one at that rate and the value of a further worker falls as machines are added. This is a one-task version of automation in [Acemoglu and Restrepo](https://doi.org/10.1257/aer.20160696), without the new tasks for people that offset it there. Returns to scale decrease, because otherwise machines that work alone would grow without limit; what is left after wages and capital is rent to the owner. `automation` starts at tick `arrival`, and until then arms that differ in it share their history.
+
+A job lasts one tick and costs the worker that tick's harvest. Its least wage is what the harvest on its chosen cell is worth in money, at the marginal rate of ADR 6 before the harvest and rounded up for each good. That is a first-order estimate, unlike the exact limits in the auctions, and it ignores that others may win the cell. Nobody works who would starve without a harvest. Firms bid the value of what each further worker adds at the last price, at most the bid for the worker before, and at most an equal part of their cash and credit. The auction clears at one wage as in ADR 6, where a firm that would hire one more person than there are counts as an unserved bidder. No firm can owe a wage it cannot pay.
+
+Capital is made of the firm's own product. After producing, a firm loses the worn share, rounded down. It then replaces that and adds a tenth, or at least one unit, as far as its stock reaches, if the whole addition raises output by at least depreciation plus interest on it. Without the replacement, rounding traps a firm at the size where it wears out one unit a tick and adds one. The rule looks one tick ahead with the present crew.
+
+Firms sell at the auction for goods, any number of units each, one unit of each firm before the next of any, and after agents who ask the same. They ask a tenth less than the last price. If nothing is sold, the price they expect falls by a tenth. This rule replaces a pricing strategy: firms do not hold goods back for a better price, so competition among them is assumed and not found. The price before the first sale is zero, which means unknown, and firms hire nobody.
+
+Each firm has one owner, first the founder with the same number. A firm keeps its founding cash and pays all else to its debt and then its owner. Firms cannot enter, exit, merge, or be sold. Without living people they stand still.
+
+## ADR 10: a bank that creates money
+
+One bank lends to firms, and only to pay wages. As banks [do](https://www.bankofengland.co.uk/quarterly-bulletin/2014/q1/money-creation-in-the-modern-economy), it lends new money, and paying debt off destroys it, so money is no longer constant: everything held equals what was founded or issued, less what was lost, plus debt and the bank's deficit. The oracle checks this sum every tick in addition to the accounts.
+
+A firm can owe up to `collateral` of its capital at the last price. All loans together are limited to `leverage` times the bank's own money, and each firm may draw an equal part of what is left. Interest is rounded up and goes to the vault. A firm that cannot pay it is bankrupt: the bank takes its cash, writes the rest off, and an owner drawn by lot continues without debt. The capital stays, so a default destroys claims and no goods.
+
+The bank covers a loss by destroying money from its vault. What the vault cannot cover stays on its books as a deficit, during which it lends nothing, and later interest goes there first. Money of a failed loan therefore stays in circulation, but debt and deficit together can never exceed `leverage` times the reserve, which bounds all money. The vault never has money while there is a deficit.
+
+The bank belongs to everyone. What it holds above its founding reserve is paid out equally each tick. Agents hold cash and cannot deposit, borrow, or run on the bank.
+
+## ADR 11: voting on a tax
+
+With `vote`, people set a flat income tax. At each assessment, before anyone pays, those whose income since the last one is below the mean want the rate one step higher, those above it want it one step lower, and the heavier side wins; a tie changes nothing. This is the choice of a person who counts on an equal share of the revenue and expects nobody to respond. The voters of [Meltzer and Richard](https://doi.org/10.1086/261013) foresee that a tax discourages work and choose less; these do not. Votes count per person or per unit of cash. The new rate applies at once. The institution is given and only its outcome emerges: agents cannot found, leave, or change it.

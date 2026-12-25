@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 /// Quantities of sugar, then spice.
 pub type Basket = [u64; 2];
 
@@ -20,7 +22,7 @@ pub struct Agent {
     pub wealth: Basket,
     /// Money held.
     pub cash: u64,
-    /// Sales revenue since the last assessment. Zero in a world without a government.
+    /// Sales revenue, wages, dividends, and payments from the bank since the last assessment. Zero in a world without a government.
     pub income: u64,
     /// Family the agent was born into. Founders have none.
     pub origin: Option<Origin>,
@@ -36,11 +38,13 @@ pub struct Origin {
 }
 
 /// Every movement of money during one tick, apart from revenue in `Flows`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+///
+/// Banks create money by lending and destroy it when they are repaid or cover a loss.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Money {
     /// Buyers to the treasury.
     pub sales_tax: u64,
-    /// Agents to the treasury, on their sales.
+    /// Agents to the treasury, on their income.
     pub income_tax: u64,
     /// Agents to the treasury, on their cash.
     pub wealth_tax: u64,
@@ -60,10 +64,28 @@ pub struct Money {
     pub uncollected: u64,
     /// Transfers promised but not funded. Not moved.
     pub shortfall: u64,
+    /// Firms to workers.
+    pub wages: u64,
+    /// Buyers to firms: the part of revenue that is not between agents.
+    pub takings: u64,
+    /// Firms to their owners.
+    pub dividends: u64,
+    /// Firms to the bank.
+    pub interest: u64,
+    /// The bank to everyone.
+    pub distributed: u64,
+    /// Source: created for firms, against debt.
+    pub lent: u64,
+    /// Sink: firms' debt paid off.
+    pub repaid: u64,
+    /// Sink: the bank's own money, against losses.
+    pub covered: u64,
+    /// Debt written off. Not moved: the money stays where it was spent.
+    pub defaulted: u64,
 }
 
 /// Every movement of goods and money during one tick.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Flows {
     /// Land to agents. A transfer, not a source.
     pub harvested: Basket,
@@ -81,8 +103,16 @@ pub struct Flows {
     pub traded: Basket,
     /// Parents to newborns. A transfer.
     pub endowed: Basket,
-    /// Between agents at auction, against money. A transfer.
+    /// Between agents, or from firms to agents, at auction against money. A transfer.
     pub sold: Basket,
+    /// Source: made by firms.
+    pub produced: Basket,
+    /// Firms to agents: a part of `sold`.
+    pub supplied: Basket,
+    /// Goods turned into capital.
+    pub invested: Basket,
+    /// Sink: capital worn out.
+    pub worn: u64,
     /// Money buyers paid sellers for each good, before tax. A transfer.
     pub revenue: Basket,
     /// Public accounts and estates.
@@ -93,4 +123,8 @@ pub struct Flows {
     pub births: u32,
     /// Agents that died.
     pub deaths: u32,
+    /// Agents that worked for a firm.
+    pub employed: u32,
+    /// Firms that could not pay interest.
+    pub bankruptcies: u32,
 }

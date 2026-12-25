@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use sugarscape_engine::{Action, Config, Government, Simulation};
+use sugarscape_engine::{Action, Config, Franchise, Government, Simulation, Vote};
 
 use crate::{Case, Oracle, Random};
 
@@ -115,14 +115,18 @@ impl Scenario {
         random: &mut Random,
     ) {
         let constitution = founded.government.as_ref().expect("a government");
-        let mut policy = Case::government(random);
-        (policy.period, policy.mint) = (constitution.period, constitution.mint);
+        let policy = Case::reform(constitution, random);
+        let vote = match policy.vote {
+            Some(_) => None,
+            None => Some(Vote { step: 1, by: Franchise::Cash }),
+        };
         for world in worlds {
             let before = world.snapshot();
             for broken in [
                 Government { mint: policy.mint + 1, ..policy.clone() },
                 Government { period: policy.period + 1, ..policy.clone() },
                 Government { sales_tax: Government::WHOLE + 1, ..policy.clone() },
+                Government { vote, income_tax: Vec::new(), ..policy.clone() },
             ] {
                 assert!(world.enact(broken).is_err(), "an unlawful policy passed");
             }

@@ -23,7 +23,7 @@ impl World {
     pub(crate) fn act(&mut self, actions: &[Action]) -> Result<(), Error> {
         let flows = self.simulation.act(0, actions)?;
         self.prices = [0, 1].map(|good| real(flows.revenue[good]) / real(flows.sold[good].max(1)));
-        self.harvest += flows.harvested.iter().sum::<u64>();
+        self.harvest += flows.harvested.iter().chain(&flows.produced).sum::<u64>();
         let government = self.simulation.config().government.as_ref();
         if government.is_some_and(|g| self.simulation.tick().is_multiple_of(g.period)) {
             let population = self.simulation.agents().len().max(1) as u64;
@@ -39,7 +39,7 @@ impl World {
         (0..ticks).try_for_each(|_| self.act(&[]))
     }
 
-    /// Goods harvested per tick since the last advance began, or since the world was founded.
+    /// Goods harvested and made per tick since the last advance began, or since the world was founded.
     pub(crate) fn output(&self) -> f32 {
         real(self.harvest) / real((self.simulation.tick() - self.since).max(1).into())
     }

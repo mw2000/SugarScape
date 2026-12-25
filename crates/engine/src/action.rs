@@ -5,11 +5,12 @@ use crate::{Agent, Config, Error, Government, Simulation};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Action {
     /// Where to go: `HOME`, or `1 + 4 * (distance - 1) + direction` with directions west, east,
-    /// north, and south. The rule takes the most valuable cell in sight.
+    /// north, and south. The rule takes the most valuable cell in sight, or a job. An agent with
+    /// a path does not look for work.
     pub path: Option<u32>,
-    /// Weight of money in this tick's auctions. The rule takes the market's.
+    /// Weight of money in this tick's auctions of goods and labor. The rule takes the market's.
     pub thrift: Option<u32>,
-    /// What to demand on a sale beyond the least acceptable price, in basis points of it. The rule
+    /// What to demand on a sale, and for a day's work, beyond the least acceptable price, in basis points of it. The rule
     /// demands nothing more. A seller whose income is taxed has a reason to.
     pub markup: Option<u32>,
 }
@@ -76,13 +77,14 @@ impl Simulation {
     /// # Errors
     ///
     /// Refuses a policy outside the limits, a world without a government, and a change to the
-    /// period or the mint, which bind the government.
+    /// period, the mint, or the vote, which bind the government.
     pub fn enact(&mut self, policy: Government) -> Result<(), Error> {
         Config::validate_government(&policy)?;
         let government = self.config.government.as_mut();
         let government = government.ok_or(Error::Step("there is no government"))?;
-        if (policy.period, policy.mint) != (government.period, government.mint) {
-            return Err(Error::Step("a policy cannot change the period or the mint"));
+        let bounds = |policy: &Government| (policy.period, policy.mint, policy.vote);
+        if bounds(&policy) != bounds(government) {
+            return Err(Error::Step("a policy cannot change the period, the mint, or the vote"));
         }
         *government = policy;
         Ok(())

@@ -115,6 +115,10 @@ impl Runner {
             "descendants": stocks.descendants,
             "mean_cash": stocks.mean_cash,
             "treasury": stocks.treasury,
+            "capital": stocks.capital,
+            "debt": stocks.debt,
+            "vault": stocks.vault,
+            "deficit": stocks.deficit,
             "config": simulation.config(),
         }))?)
     }

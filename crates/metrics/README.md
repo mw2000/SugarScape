@@ -2,7 +2,8 @@
 
 Observations of an economy. Nothing here feeds back into a simulation.
 
-Wealth is the sum of an agent's sugar and spice, in units and without prices.
+Wealth is the sum of an agent's sugar and spice, in units and without prices. It leaves out
+money and the ownership of firms.
 For sorted survivor holdings `x_1 <= ... <= x_n` with sum `T` and mean `m`:
 
 - `gini` is `sum_{i<j} (x_j - x_i) / (n T)`: 0 when equal, `(n - 1) / n` when one agent holds all.
@@ -15,6 +16,9 @@ For sorted survivor holdings `x_1 <= ... <= x_n` with sum `T` and mean `m`:
 - `mean_cash` and `cash_gini` describe money alone. No figure adds money to goods.
 - `sugar_price` and `spice_price` are the tick's auction revenue per unit sold, before tax. They
   are zero when nothing was sold, which is not a price.
+- `employment_rate` is workers over the population that started the tick, and `mean_wage` the
+  money paid per worker. `mean_capital` counts firms' capital in units of their own goods, per
+  person, and mixes both goods.
 - `persistence` is Spearman's rank correlation, over agents with parents, between the wealth of
   both parents at the birth and the agent's wealth now. High means low mobility. It is not
   adjusted for age, and is zero when either side is constant.

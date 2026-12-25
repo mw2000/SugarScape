@@ -2,6 +2,8 @@
 
 mod exchequer;
 
+mod guild;
+
 mod harness;
 pub use harness::{Case, Harness, Random};
 

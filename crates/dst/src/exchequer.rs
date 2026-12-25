@@ -1,8 +1,20 @@
 use std::collections::BTreeMap;
 
-use sugarscape_engine::{Agent, Auction, Flows, Government, Market, Purpose, Simulation};
+use sugarscape_engine::{
+    Agent, Auction, Flows, Franchise, Government, Market, Purpose, Simulation,
+};
 
 use crate::Oracle;
+
+/// Who sells a unit.
+#[derive(Clone, Copy)]
+enum Seller {
+    Agent(u32),
+    Firm(usize),
+}
+
+/// Bids and asks that met, best first, each with its price.
+type Matches<B, A> = Vec<(u64, B, u64, A)>;
 
 /// Money: auctions, taxes, and transfers, found by search instead of by formula.
 impl Oracle {
@@ -12,6 +24,44 @@ impl Oracle {
                 self.auction(market, good, engine, flows);
             }
         }
+        if self.config.industry.is_some() {
+            for good in self.goods.clone() {
+                let average = flows.revenue[good].checked_div(flows.sold[good]);
+                self.prices[good] = average.unwrap_or(Self::reduced(self.prices[good]));
+            }
+        }
+    }
+
+    /// A price less a tenth of it.
+    fn reduced(price: u64) -> u64 {
+        (0..=price).find(|&lower| (price - lower) * 10 <= price).expect("the price itself")
+    }
+
+    /// Match the best bids with the best asks while they cross, and find the middle price at
+    /// which no one else wants to join.
+    pub(crate) fn cross<P: Ord, B, Q: Ord, A>(
+        mut bids: BTreeMap<(u64, P), B>,
+        mut asks: BTreeMap<(u64, Q), A>,
+    ) -> Option<(Matches<B, A>, u64)> {
+        let mut matches = Vec::new();
+        while let (Some((best, _)), Some((least, _))) =
+            (bids.last_key_value(), asks.first_key_value())
+        {
+            let (bid, ask) = (best.0, least.0);
+            if bid < ask {
+                break;
+            }
+            let (_, buyer) = bids.pop_last().expect("a bid");
+            let (_, seller) = asks.pop_first().expect("an ask");
+            matches.push((bid, buyer, ask, seller));
+        }
+        let &(last_bid, _, last_ask, _) = matches.last()?;
+        let next_bid = bids.last_key_value().map_or(0, |(key, _)| key.0);
+        let next_ask = asks.first_key_value().map_or(u64::MAX, |(key, _)| key.0);
+        // Any lower and an unserved bidder wants in; any higher and an unserved seller does.
+        let clears: Vec<u64> =
+            (last_ask..=last_bid).filter(|&price| price >= next_bid && price <= next_ask).collect();
+        Some((matches, clears[(clears.len() - 1) / 2]))
     }
 
     fn auction(&mut self, market: Market, good: usize, engine: &Simulation, flows: &mut Flows) {
@@ -54,31 +104,24 @@ impl Oracle {
             if ask <= everything {
                 // The highest draw is served first among the cheapest.
                 let (draw, id) = precedence;
-                asks.insert((ask, u64::MAX - draw, u32::MAX - id), agent.id);
+                let key = (ask, (false, 0, u64::MAX - draw, u32::MAX - id));
+                asks.insert(key, Seller::Agent(agent.id));
+            }
+        }
+        // Firms come after people at the same price, each with one unit before any with its next.
+        let people = self.agents.len() as u64;
+        for number in (0..self.firms.len()).filter(|&number| self.product(number) == good) {
+            let id = u32::try_from(number).expect("few firms");
+            let draw = u64::MAX - engine.draw(Purpose::Industry, id);
+            let ask = Self::reduced(self.prices[good]).max(1);
+            // Everyone buys at most one unit, and one more can bound the price.
+            for unit in 0..self.firms[number].stock.min(people + 1) {
+                asks.insert((ask, (true, unit, draw, u32::MAX - id)), Seller::Firm(number));
             }
         }
 
-        let mut matches = Vec::new();
-        while let (Some((&best, &buyer)), Some((&least, &seller))) =
-            (bids.last_key_value(), asks.first_key_value())
-        {
-            if best.0 < least.0 {
-                break;
-            }
-            matches.push((best.0, buyer, least.0, seller));
-            bids.remove(&best);
-            asks.remove(&least);
-        }
-        let Some(&(last_bid, _, last_ask, _)) = matches.last() else { return };
-        let next_bid = bids.last_key_value().map_or(0, |(key, _)| key.0);
-        let next_ask = asks.first_key_value().map_or(u64::MAX, |(key, _)| key.0);
-        // Any lower and an unserved bidder wants in; any higher and an unserved seller does.
-        let clears: Vec<u64> =
-            (last_ask..=last_bid).filter(|&price| price >= next_bid && price <= next_ask).collect();
-        let uniform = clears[(clears.len() - 1) / 2];
-
+        let Some((matches, uniform)) = Self::cross(bids, asks) else { return };
         for (bid, buyer, ask, seller) in matches {
-            assert_ne!(buyer, seller, "someone traded with themselves");
             let price = match market.auction {
                 Auction::Uniform => uniform,
                 Auction::Discriminatory => u64::midpoint(ask, bid),
@@ -93,23 +136,57 @@ impl Oracle {
                 part(agent.metabolism[good], agent.wealth[good])
                     + part(thrift.unwrap_or(market.thrift), agent.cash)
             };
-            let before = [buyer, seller].map(|id| happiness(&self.agents, id));
+            let before = happiness(&self.agents, buyer);
             let customer = self.agents.get_mut(&buyer).expect("alive");
             customer.wealth[good] += 1;
             customer.cash -= price + tax;
-            let merchant = self.agents.get_mut(&seller).expect("alive");
-            merchant.wealth[good] -= 1;
-            merchant.cash += price;
-            if self.config.government.is_some() {
-                merchant.income += price;
+            assert!(happiness(&self.agents, buyer) > before, "a purchase hurt someone");
+            match seller {
+                Seller::Agent(seller) => {
+                    assert_ne!(buyer, seller, "someone traded with themselves");
+                    let before = happiness(&self.agents, seller);
+                    let merchant = self.agents.get_mut(&seller).expect("alive");
+                    merchant.wealth[good] -= 1;
+                    merchant.cash += price;
+                    if self.config.government.is_some() {
+                        merchant.income += price;
+                    }
+                    assert!(happiness(&self.agents, seller) > before, "a sale hurt someone");
+                }
+                Seller::Firm(number) => {
+                    let firm = &mut self.firms[number];
+                    firm.stock -= 1;
+                    firm.cash += price;
+                    flows.supplied[good] += 1;
+                    flows.money.takings += price;
+                }
             }
-            let after = [buyer, seller].map(|id| happiness(&self.agents, id));
-            assert!(after[0] > before[0] && after[1] > before[1], "a sale hurt someone");
             flows.sold[good] += 1;
             flows.revenue[good] += price;
             flows.money.sales_tax += tax;
             self.treasury += tax;
         }
+    }
+
+    /// Count votes on the flat rate, comparing everyone with everyone else.
+    pub(crate) fn elect(&self, government: &Government) -> Option<u32> {
+        let vote = government.vote?;
+        let rate = government.income_tax.iter().map(|bracket| bracket[1]).sum::<u32>();
+        let mut balance = 0;
+        for voter in self.agents.values() {
+            let lead: i128 = self
+                .agents
+                .values()
+                .map(|other| i128::from(voter.income) - i128::from(other.income))
+                .sum();
+            let weight = if vote.by == Franchise::Cash { i128::from(voter.cash) } else { 1 };
+            balance -= lead.signum() * weight;
+        }
+        Some(match balance.signum() {
+            1 => 10_000.min(rate + vote.step),
+            0 => rate,
+            _ => rate.saturating_sub(vote.step),
+        })
     }
 
     pub(crate) fn govern(&mut self, government: &Government, flows: &mut Flows) {
@@ -166,7 +243,7 @@ impl Oracle {
 
     /// Last number up to a limit for which a predicate holds that once false stays false. Zero
     /// if it never holds.
-    fn last(limit: u64, holds: impl Fn(u64) -> bool) -> u64 {
+    pub(crate) fn last(limit: u64, holds: impl Fn(u64) -> bool) -> u64 {
         let (mut low, mut high) = (0, limit + 1);
         while high - low > 1 {
             let middle = u64::midpoint(low, high);

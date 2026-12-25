@@ -90,7 +90,8 @@ impl Batch {
         let loaded = simulation.config();
         let government = match (&self.config.government, &loaded.government) {
             (Some(ours), Some(theirs))
-                if (ours.period, ours.mint) == (theirs.period, theirs.mint) =>
+                if (ours.period, ours.mint, ours.vote)
+                    == (theirs.period, theirs.mint, theirs.vote) =>
             {
                 Some(theirs.clone())
             }

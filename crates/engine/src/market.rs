@@ -5,7 +5,8 @@ use tracing::instrument;
 use crate::draws::Purpose;
 use crate::{Action, Agent, Auction, Flows, Government, Market, Simulation};
 
-/// A limit price and the slot of the agent who offered it.
+/// A limit price and who offered it: the slot of an agent, or at a goods auction the number of
+/// agents plus that of a firm.
 type Order = (u64, u32);
 
 impl Simulation {
@@ -29,6 +30,38 @@ impl Simulation {
                 break;
             }
         }
+        if self.config.industry.is_some() {
+            for good in 0..self.config.goods() {
+                let price = &mut self.prices[good];
+                *price = match flows.sold[good] {
+                    0 => *price - *price / 10,
+                    sold => flows.revenue[good] / sold,
+                };
+            }
+        }
+    }
+
+    /// Add firms' goods to the sorted asks, one unit of each firm at a time, behind agents who ask
+    /// the same. Firms take a tenth less than the last price rather than keep their stock.
+    fn supply(&mut self, good: usize) {
+        let Self { config, agents, firms, turns, bids, asks, prices, .. } = self;
+        let ask = (prices[good] - prices[good] / 10).max(1);
+        let population = u32::try_from(agents.len()).expect("at most one agent per cell");
+        let makers = turns.iter().filter(|&&firm| firm as usize % config.goods() == good);
+        let largest = makers.clone().map(|&firm| firms[firm as usize].stock).max();
+        // One more than can be sold, because the first unsold unit bounds the price.
+        let most = bids.len() + 1;
+        let mut units = Vec::with_capacity(most);
+        for unit in 0..largest.unwrap_or(0) {
+            if units.len() >= most {
+                break;
+            }
+            let stocked = makers.clone().filter(|&&firm| firms[firm as usize].stock > unit);
+            units.extend(stocked.map(|&firm| (ask, population + firm)));
+        }
+        units.truncate(most);
+        let at = asks.partition_point(|&(other, _)| other <= ask);
+        asks.splice(at..at, units);
     }
 
     /// Match the highest bids with the lowest asks. Equal prices go to the higher draw.
@@ -48,6 +81,10 @@ impl Simulation {
         // Stable sorts keep the order of the draws.
         bids.sort_by_key(|&(price, _)| Reverse(price));
         asks.sort_by_key(|&(price, _)| price);
+        if self.config.industry.is_some() {
+            self.supply(good);
+        }
+        let Self { agents, firms, bids, asks, .. } = self;
         let matched = bids.iter().zip(asks.iter()).take_while(|(bid, ask)| bid.0 >= ask.0).count();
         if matched == 0 {
             return;
@@ -62,11 +99,16 @@ impl Simulation {
             let buyer = &mut agents[buyer as usize];
             buyer.wealth[good] += 1;
             buyer.cash -= price + duty;
-            let seller = &mut agents[seller as usize];
-            seller.wealth[good] -= 1;
-            seller.cash += price;
-            if self.config.government.is_some() {
-                seller.income += price;
+            if let Some(firm) = (seller as usize).checked_sub(agents.len()) {
+                let firm = &mut firms[firm];
+                firm.stock -= 1;
+                firm.cash += price;
+                flows.supplied[good] += 1;
+                flows.money.takings += price;
+            } else {
+                let seller = &mut agents[seller as usize];
+                seller.wealth[good] -= 1;
+                seller.earn(price, self.config.government.is_some());
             }
             flows.sold[good] += 1;
             flows.revenue[good] += price;
@@ -75,7 +117,7 @@ impl Simulation {
     }
 
     /// Middle of the prices at which exactly the matched orders want to trade.
-    fn clearing_price(bids: &[Order], asks: &[Order], matched: usize) -> u64 {
+    pub(crate) fn clearing_price(bids: &[Order], asks: &[Order], matched: usize) -> u64 {
         let excluded_bid = bids.get(matched).map_or(0, |order| order.0);
         let excluded_ask = asks.get(matched).map_or(u64::MAX, |order| order.0);
         let low = asks[matched - 1].0.max(excluded_bid);
@@ -109,7 +151,7 @@ impl Simulation {
     }
 
     /// A price raised by a share of itself, rounded up in the seller's favor.
-    fn marked_up(ask: u64, markup: u32) -> u64 {
+    pub(crate) fn marked_up(ask: u64, markup: u32) -> u64 {
         let whole = u128::from(Government::WHOLE);
         let price = (u128::from(ask) * (whole + u128::from(markup))).div_ceil(whole);
         u64::try_from(price).expect("about a hundred times a stock of money times a metabolism")

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Government, Market};
+use crate::{Credit, Error, Government, Industry, Market};
 
 /// How cell capacities are arranged.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,6 +48,10 @@ pub struct Config {
     pub market: Option<Market>,
     /// Taxes and transfers. Needs cash.
     pub government: Option<Government>,
+    /// Firms that hire people. Needs a market.
+    pub industry: Option<Industry>,
+    /// A bank that lends to firms. Needs an industry.
+    pub credit: Option<Credit>,
     /// Whether sight and movement wrap around the edges.
     pub torus: bool,
     /// Arrangement of capacities.
@@ -75,6 +79,8 @@ impl Default for Config {
             cash: 0,
             market: None,
             government: None,
+            industry: None,
+            credit: None,
             torus: true,
             landscape: Landscape::Peaks,
             seed: 0,
@@ -101,6 +107,16 @@ impl Config {
     pub const ROUNDS_MAX: u32 = 1 << 7;
     /// Longest time between assessments.
     pub const PERIOD_MAX: u32 = 1 << 10;
+    /// Most firms.
+    pub const FIRMS_MAX: u32 = 1 << 12;
+    /// Most capital per firm.
+    pub const CAPITAL_MAX: u32 = 1 << 24;
+    /// Highest productivity, in basis points.
+    pub const PRODUCTIVITY_MAX: u32 = 1 << 20;
+    /// Most money a bank starts with.
+    pub const RESERVE_MAX: u32 = 1 << 30;
+    /// Most loans per unit of a bank's own money.
+    pub const LEVERAGE_MAX: u32 = 1 << 5;
     /// Largest initial endowment.
     pub const WEALTH_MAX: u32 = 1 << 20;
     /// Farthest sight.
@@ -149,6 +165,37 @@ impl Config {
         match ranges.iter().chain(&checks).find(|(holds, _)| !holds) {
             Some((_, broken)) => Err(Error::Config(broken)),
             None => self.government.as_ref().map_or(Ok(()), Self::validate_government),
+        }?;
+        self.validate_industry()
+    }
+
+    fn validate_industry(&self) -> Result<(), Error> {
+        let Some(industry) = self.industry else {
+            return match self.credit {
+                Some(_) => Err(Error::Config("credit needs an industry")),
+                None => Ok(()),
+            };
+        };
+        let credit = self.credit.unwrap_or_default();
+        let whole = Government::WHOLE;
+        let checks = [
+            (self.market.is_some(), "an industry needs a market"),
+            (within(industry.firms, Self::FIRMS_MAX), "firms out of range"),
+            (industry.firms <= self.agents, "more firms than founders"),
+            (industry.cash <= Self::CASH_MAX, "cash of firms out of range"),
+            (within(industry.capital, Self::CAPITAL_MAX), "capital out of range"),
+            (within(industry.productivity, Self::PRODUCTIVITY_MAX), "productivity out of range"),
+            (industry.depreciation < whole, "depreciation out of range"),
+            (industry.automation <= whole, "automation out of range"),
+            (industry.arrival <= Self::TICKS_MAX, "arrival out of range"),
+            (within(credit.reserve, Self::RESERVE_MAX), "reserve out of range"),
+            (within(credit.leverage, Self::LEVERAGE_MAX), "leverage out of range"),
+            (credit.interest <= whole, "interest out of range"),
+            (credit.collateral <= whole, "collateral out of range"),
+        ];
+        match checks.iter().find(|(holds, _)| !holds) {
+            Some((_, broken)) => Err(Error::Config(broken)),
+            None => Ok(()),
         }
     }
 
@@ -170,6 +217,14 @@ impl Config {
             (government.transfer <= Self::CASH_MAX, "transfer out of range"),
             (government.below != Some(0), "nobody has less than no cash"),
             (government.mint <= Self::MINT_MAX, "mint out of range"),
+            (
+                government.vote.is_none_or(|vote| within(vote.step, Government::WHOLE)),
+                "a voting step out of range",
+            ),
+            (
+                government.vote.is_none() || matches!(brackets[..], [] | [[0, _]]),
+                "people vote on a flat income tax",
+            ),
         ];
         match checks.iter().find(|(holds, _)| !holds) {
             Some((_, broken)) => Err(Error::Config(broken)),
@@ -177,12 +232,17 @@ impl Config {
         }
     }
 
-    /// All money that can exist after some ticks. Call only on a validated configuration.
+    /// Money of founders, firms, and the bank, and all that the government can have created after
+    /// some ticks. Call only on a validated configuration.
     pub(crate) fn money(&self, tick: u32) -> u64 {
         let issued = self.government.as_ref().map_or(0, |government| {
             u64::from(government.mint) * u64::from(tick / government.period)
         });
-        u64::from(self.agents) * u64::from(self.cash) + issued
+        let firms = self
+            .industry
+            .map_or(0, |industry| u64::from(industry.firms) * u64::from(industry.cash));
+        let reserve = self.credit.map_or(0, |credit| credit.reserve.into());
+        u64::from(self.agents) * u64::from(self.cash) + firms + reserve + issued
     }
 
     /// Number of cells. Call only on a validated configuration.
@@ -249,14 +309,19 @@ fn within(value: u32, max: u32) -> bool {
 const _: () = {
     let land = Config::CAPACITY_MAX as u128 * (Config::TICKS_MAX as u128 + 1);
     let stock = Config::CELLS_MAX as u128 * (land + Config::WEALTH_MAX as u128);
+    // `Industry::output_max` with every setting at its limit, rounded up: 105 * 2^13.2 * 2^6.
+    let output = Config::FIRMS_MAX as u128 * Config::TICKS_MAX as u128 * (1 << 26);
     // Barter multiplies two prices, and pricing a harvest multiplies a stock by two settings.
-    assert!(stock < 1 << 63);
+    assert!(stock + output < 1 << 63);
 };
 
-// Income over a period fits u64: at most all money for one unit of each good in every auction.
+// Income over a period fits u64: at most all money for one unit of each good in every auction,
+// and once a tick as wages, as dividends, and from the bank.
 const _: () = {
     let founded = Config::CELLS_MAX as u128 * Config::CASH_MAX as u128;
-    let money = founded + Config::MINT_MAX as u128 * Config::TICKS_MAX as u128;
-    let auctions = 2 * Config::ROUNDS_MAX as u128 * Config::PERIOD_MAX as u128;
-    assert!(money * auctions < 1 << 64);
+    let firms = Config::FIRMS_MAX as u128 * Config::CASH_MAX as u128;
+    let bank = Config::RESERVE_MAX as u128 * (1 + Config::LEVERAGE_MAX as u128);
+    let money = founded + firms + bank + Config::MINT_MAX as u128 * Config::TICKS_MAX as u128;
+    let streams = (2 * Config::ROUNDS_MAX as u128 + 3) * Config::PERIOD_MAX as u128;
+    assert!(money * streams < 1 << 64);
 };
