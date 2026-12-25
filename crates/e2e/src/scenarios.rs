@@ -1,0 +1,297 @@
+use std::fs;
+use std::io::Write as _;
+use std::panic::catch_unwind;
+use std::process::ExitCode;
+
+use parquet::file::reader::{FileReader as _, SerializedFileReader};
+use parquet::record::RowAccessor as _;
+use serde_json::Value;
+use sugarscape_engine::{Flows, Simulation};
+use sugarscape_experiments::Manifest;
+use sugarscape_metrics::{Metrics, Paired};
+
+use crate::Program;
+
+/// Everything a user can do, done.
+#[derive(Debug)]
+pub struct Scenarios;
+
+const DESIGN: &str = r#"
+version = 1
+name = "study"
+ticks = 25
+seed = 7
+replications = 5
+checkpoint = 10
+
+[world]
+width = 20
+height = 15
+agents = 60
+
+[[arms]]
+name = "control"
+
+[[arms]]
+name = "shocked"
+shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
+"#;
+
+impl Scenarios {
+    const ALL: [(&str, fn()); 8] = [
+        ("workers", Self::workers_do_not_change_results),
+        ("parquet", Self::parquet_agrees_with_the_engine),
+        ("branch", Self::branching_equals_running_straight),
+        ("replay", Self::replay_locates_divergence),
+        ("sweep", Self::sweep_covers_every_combination),
+        ("refusals", Self::bad_input_is_refused_without_traces),
+        ("statistics", Self::statistics_match_hand_calculations),
+        ("tracing", Self::traces_and_benchmarks_are_structured),
+    ];
+
+    /// Run the scenarios whose name contains the filter.
+    pub fn run(filter: &str) -> ExitCode {
+        let chosen: Vec<_> = Self::ALL.iter().filter(|(name, _)| name.contains(filter)).collect();
+        let mut passed = 0;
+        for (name, scenario) in &chosen {
+            let ok = catch_unwind(scenario).is_ok();
+            passed += usize::from(ok);
+            let _ = writeln!(std::io::stdout(), "{} {name}", if ok { "ok  " } else { "FAIL" });
+        }
+        let _ = writeln!(std::io::stdout(), "{passed} of {} scenarios passed", chosen.len());
+        if passed == chosen.len() && passed > 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    }
+
+    fn design(program: &Program, text: &str) {
+        fs::write(program.directory.join("design.toml"), text).expect("a writable file");
+    }
+
+    fn workers_do_not_change_results() {
+        let program = Program::new("workers");
+        Self::design(&program, DESIGN);
+        let one = program.succeed(&["run", "design.toml", "--out", "one", "--jobs", "1"]);
+        let many = program.succeed(&["run", "design.toml", "--out", "many", "--jobs", "8"]);
+        assert!(one.stdout.contains("shocked against control: 5 paired seeds"), "{}", one.stdout);
+        assert_eq!(one.stdout.replace("one", "many"), many.stdout);
+        // Two arms of five seeds with two files each, two manifests, and the design.
+        assert_eq!(program.files("one").len(), 23);
+        assert!(program.files("one") == program.files("many"), "workers changed a result");
+
+        let compared = program.succeed(&["compare", "one/study/control", "many/study/shocked"]);
+        assert!(one.stdout.contains(compared.stdout.trim()), "{}", compared.stdout);
+    }
+
+    fn parquet_agrees_with_the_engine() {
+        let program = Program::new("parquet");
+        Self::design(&program, DESIGN);
+        let _ = program.succeed(&["run", "design.toml"]);
+        let arm = program.directory.join("results/study/shocked");
+        let manifest = Manifest::load(&arm).expect("a manifest");
+        let run = &manifest.runs[2];
+        assert_eq!(run.seed, 9);
+
+        let mut config = manifest.config.clone();
+        config.seed = run.seed;
+        let mut simulation = Simulation::new(config).expect("a valid world");
+        let file = fs::File::open(arm.join("9.parquet")).expect("a data file");
+        let reader = SerializedFileReader::new(file).expect("a Parquet file");
+        let rows: Vec<_> =
+            reader.get_row_iter(None).expect("rows").map(|row| row.expect("a row")).collect();
+        assert_eq!(rows.len(), 25);
+        for (tick, row) in (0_u32..).zip(&rows) {
+            let shock = match tick {
+                12 => 4,
+                13 => 2,
+                _ => 0,
+            };
+            let Flows { harvested, consumed, expired, regenerated, destroyed, deaths } =
+                simulation.step(shock).expect("a valid shock");
+            let land: u64 = simulation.sugar().iter().map(|&sugar| u64::from(sugar)).sum();
+            let population = simulation.agents().len() as u64;
+            let counts = [u64::from(tick) + 1, population, land, harvested, consumed, expired];
+            let counts = counts.into_iter().chain([regenerated, destroyed, deaths.into()]);
+            for (column, count) in counts.enumerate() {
+                assert_eq!(row.get_ulong(column).expect("a count"), count, "column {column}");
+            }
+        }
+        let last = rows.last().expect("rows");
+        assert_eq!(last.get_double(14).expect("gini").to_bits(), run.last.gini.to_bits());
+
+        let snapshot = "results/study/shocked/9.snapshot";
+        let bytes = fs::read(program.directory.join(snapshot)).expect("a snapshot");
+        assert!(bytes == simulation.snapshot(), "the final snapshot differs");
+        let seen = program.succeed(&["inspect", snapshot]).stdout;
+        let seen: Value = serde_json::from_str(&seen).expect("JSON");
+        assert_eq!(seen["fingerprint"], simulation.fingerprint());
+        assert_eq!(seen["population"], simulation.agents().len());
+    }
+
+    fn branching_equals_running_straight() {
+        let program = Program::new("branch");
+        for (branch, out) in [(0, "straight"), (7, "seven"), (10, "ten")] {
+            Self::design(&program, &format!("branch = {branch}\n{DESIGN}"));
+            let _ = program.succeed(&["run", "design.toml", "--out", out]);
+        }
+        let results = |out: &str| {
+            let mut files = program.files(out);
+            // These two record the branch point itself.
+            files.retain(|(path, _)| path.extension().is_some_and(|e| e != "json" && e != "toml"));
+            files
+        };
+        assert_eq!(results("straight").len(), 20);
+        for out in ["seven", "ten"] {
+            assert!(results("straight") == results(out), "branching at {out} changed a result");
+            let load =
+                |out: &str| Manifest::load(&program.directory.join(out).join("study/shocked"));
+            let (straight, branched) = (load("straight"), load(out));
+            assert_eq!(straight.expect("a manifest").runs, branched.expect("a manifest").runs);
+            let _ = program.succeed(&["replay", &format!("{out}/study/shocked")]);
+        }
+    }
+
+    fn replay_locates_divergence() {
+        let program = Program::new("replay");
+        Self::design(&program, DESIGN);
+        let _ = program.succeed(&["run", "design.toml"]);
+        let arm = "results/study/shocked";
+        let replayed = program.succeed(&["replay", arm]);
+        assert_eq!(replayed.stdout, "5 runs of 25 ticks reproduced\n");
+
+        let path = program.directory.join(arm).join("manifest.json");
+        let honest = fs::read_to_string(&path).expect("a manifest");
+        fs::write(&path, honest.replace("\"tick\": 12", "\"tick\": 11")).expect("writable");
+        let diverged = program.run(&["replay", arm]);
+        assert_eq!(diverged.code, Some(1));
+        assert!(diverged.stderr.contains("seed 7 diverges after tick 10, by tick 20"));
+        assert!(diverged.stderr.contains(r#""level":"ERROR""#), "{}", diverged.stderr);
+    }
+
+    fn sweep_covers_every_combination() {
+        let program = Program::new("sweep");
+        let (world, _) = DESIGN.split_once("[[arms]]").expect("arms");
+        let axes = "[sweep]\nvision = [[1, 1], [2, 5]]\ntorus = [true, false]\n";
+        Self::design(&program, &format!("{world}{axes}"));
+        let _ = program.succeed(&["sweep", "design.toml"]);
+        let study = program.directory.join("results/study");
+        let mut arms: Vec<String> = fs::read_dir(&study)
+            .expect("results")
+            .map(|entry| entry.expect("an entry").path())
+            .filter(|path| path.is_dir())
+            .map(|path| path.file_name().expect("a name").to_string_lossy().into_owned())
+            .collect();
+        arms.sort();
+        let expected = [
+            "base",
+            "torus-false_vision-1-1",
+            "torus-false_vision-2-5",
+            "torus-true_vision-1-1",
+            "torus-true_vision-2-5",
+        ];
+        assert_eq!(arms, expected);
+        let manifest = Manifest::load(&study.join(expected[2])).expect("a manifest");
+        assert_eq!((manifest.config.torus, manifest.config.vision), (false, [2, 5]));
+        assert_eq!(manifest.config.agents, 60, "the shared world applies");
+        assert_eq!(program.run(&["run", "design.toml", "--out", "other"]).code, Some(1));
+    }
+
+    fn bad_input_is_refused_without_traces() {
+        let program = Program::new("refusals");
+        let cases = [
+            ("name = \"study\"", "name = \"../study\"", "names use only"),
+            ("agents = 60", "agents = 301", "more agents than cells"),
+            ("agents = 60", "agents = 60\nagnets = 1", "unknown field"),
+            ("agents = 60", "agents = -1", "invalid value"),
+            ("agents = 60", "agents = 60\nseed = 1", "set the seed at the top level"),
+            ("tick = 13", "tick = 25", "shock out of range"),
+            ("tick = 12", "tick = 13", "increasing ticks"),
+            ("amount = 2", "amount = 5", "shock out of range"),
+            ("\"shocked\"", "\"Control\"", "duplicate name"),
+            ("version = 1", "version = 2", "unsupported experiment version"),
+        ];
+        for (from, to, reason) in cases {
+            assert!(DESIGN.contains(from), "{from}");
+            Self::design(&program, &DESIGN.replace(from, to));
+            let refused = program.run(&["run", "design.toml"]);
+            assert_eq!(refused.code, Some(1), "{to}");
+            assert!(refused.stderr.contains(reason), "{to}: {}", refused.stderr);
+            assert!(!program.directory.join("results").exists(), "{to} left results");
+        }
+        assert_eq!(program.run(&["unknown"]).code, Some(2));
+
+        Self::design(&program, DESIGN);
+        let _ = program.succeed(&["run", "design.toml"]);
+        let before = program.files("results");
+        assert!(program.run(&["run", "design.toml"]).stderr.contains("already exists"));
+        assert!(program.files("results") == before, "a refused run changed results");
+
+        let snapshot = program.directory.join("results/study/control/7.snapshot");
+        let mut bytes = fs::read(&snapshot).expect("a snapshot");
+        bytes[100] ^= 1;
+        fs::write(&snapshot, bytes).expect("writable");
+        let refused = program.run(&["inspect", &snapshot.to_string_lossy()]);
+        assert_eq!(refused.code, Some(1));
+        assert!(refused.stderr.contains("checksum mismatch"));
+    }
+
+    fn statistics_match_hand_calculations() {
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
+        let measure =
+            |wealth: &[u64]| Metrics::measure(1, wealth.iter().copied(), 0, &Flows::default());
+
+        // Sorted 0 1 3 8: mean 3, median 2, pair differences 1+3+8+2+7+5 = 26 over 4 * 12.
+        let row = measure(&[8, 0, 3, 1]);
+        close(row.mean_wealth, 3.0);
+        close(row.median_wealth, 2.0);
+        close(row.gini, 26.0 / 48.0);
+        close(row.bottom_half_share, 1.0 / 12.0);
+        close(row.poverty_rate, 0.25);
+        close(row.p10_wealth, 0.3);
+        close(row.p90_wealth, 6.5);
+        let (third, rest) = (1.0_f64 / 3.0, 8.0_f64 / 3.0);
+        close(row.theil, (third * third.ln() + rest * rest.ln()) / 4.0);
+
+        // One owner among three, and an odd middle split in half: (0 + 0 / 2) and (1 + 2 / 2) / 6.
+        close(measure(&[0, 0, 9]).gini, 2.0 / 3.0);
+        close(measure(&[3, 1, 2]).bottom_half_share, 2.0 / 6.0);
+        // Equality, extremes of the integer range, and extinction.
+        close(measure(&[u64::MAX; 5]).gini, 0.0);
+        close(measure(&[0, 0]).gini, 0.0);
+        let empty = measure(&[]);
+        assert_eq!((empty.population, empty.gini, empty.p90_wealth), (0, 0.0, 0.0));
+
+        // Differences 1 2 3: standard error 1 / sqrt 3, t(2) = 4.303.
+        let paired = Paired::estimate(&[1.0, 2.0, 3.0]).expect("three pairs");
+        close(paired.mean, 2.0);
+        close(paired.margin, 4.303 / 3.0_f64.sqrt());
+        assert!(Paired::estimate(&[1.0]).is_none());
+        // 101 alternating pairs reach past the table: t(100) = 1.98397.
+        let many: Vec<f64> = (0..101).map(|i| f64::from(i % 2)).collect();
+        let paired = Paired::estimate(&many).expect("many pairs");
+        let error = (50.0 * 51.0 / 101.0 / 100.0 / 101.0_f64).sqrt();
+        assert!((paired.margin / error - 1.98397).abs() < 1e-4);
+    }
+
+    fn traces_and_benchmarks_are_structured() {
+        let program = Program::new("tracing");
+        Self::design(&program, DESIGN);
+        let output = program.succeed(&["run", "design.toml"]);
+        let lines: Vec<Value> =
+            output.stderr.lines().map(|line| serde_json::from_str(line).expect("JSON")).collect();
+        let closed: Vec<_> =
+            lines.iter().filter(|line| line["fields"]["message"] == "close").collect();
+        assert_eq!(closed.len(), 10, "one closed root span per arm and seed: {}", output.stderr);
+        for line in closed {
+            assert_eq!(line["span"]["name"], "run_arm");
+            assert!(line["span"]["seed"].is_u64() && line["span"]["arm"].is_string());
+            assert!(line["fields"]["time.busy"].is_string());
+        }
+
+        let args = ["benchmark", "--agents", "500", "--ticks", "10", "--phases"];
+        let timed = program.succeed(&args).stdout;
+        let timed: Value = serde_json::from_str(&timed).expect("JSON");
+        assert!(timed["agent_steps"].as_u64().is_some_and(|steps| (500..=5_000).contains(&steps)));
+        for phase in ["step", "renew", "propose", "settle", "audit"] {
+            assert!(timed["phase_ms"][phase].is_f64(), "{phase}");
+        }
+    }
+}

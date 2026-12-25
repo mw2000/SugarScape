@@ -1,0 +1,115 @@
+use std::io::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use serde_json::{Value, json};
+use sugarscape_engine::{Config, Landscape};
+
+/// Input generator, independent of the engine's randomness.
+#[derive(Debug)]
+pub struct Random(u64);
+
+impl Random {
+    /// Draw from `0..limit`.
+    pub fn below(&mut self, limit: u32) -> u32 {
+        // xorshift64*, from any nonzero state.
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        let scaled = (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) * u64::from(limit);
+        u32::try_from(scaled >> 32).expect("a scaled draw is below its limit")
+    }
+
+    /// Draw from an inclusive range.
+    pub fn within(&mut self, low: u32, high: u32) -> u32 {
+        low + self.below(high - low + 1)
+    }
+}
+
+/// Reproduction data, updated before each action that could fail.
+#[derive(Debug)]
+pub struct Case {
+    /// Initial world.
+    pub config: Config,
+    /// Shocks attempted so far.
+    pub shocks: Vec<u32>,
+    /// Further input, specific to the test.
+    pub input: Value,
+}
+
+impl Case {
+    fn draw(seed: u64, random: &mut Random) -> Self {
+        let (width, height) = (random.within(1, 12), random.within(1, 12));
+        let cells = width * height;
+        let capacity = random.within(1, 12);
+        let (vision, metabolism) = (random.within(1, 4), random.within(1, 4));
+        let config = Config {
+            width,
+            height,
+            agents: match random.below(6) {
+                0 => 1,
+                1 => cells,
+                _ => random.within(1, cells),
+            },
+            capacity,
+            regrowth: random.within(1, capacity),
+            lifespan: random.within(1, 48),
+            wealth: random.within(1, 30),
+            vision: [vision, vision + random.below(16)],
+            metabolism: [metabolism, metabolism + random.below(5)],
+            torus: random.below(2) == 1,
+            landscape: [Landscape::Peaks, Landscape::Scattered][random.below(2) as usize],
+            seed,
+        };
+        Self { config, shocks: Vec::new(), input: Value::Null }
+    }
+}
+
+/// Runs a test over seeds and reports the first failure.
+#[derive(Debug)]
+pub struct Harness;
+
+impl Harness {
+    /// Handle the arguments `SEED COUNT` for the package's binary.
+    pub fn launch(package: &str, test: fn(&mut Case, &mut Random)) -> ExitCode {
+        let args: Vec<_> = std::env::args().skip(1).map(|arg| arg.parse::<u64>().ok()).collect();
+        let [Some(first @ 1..), Some(count @ 1..)] = args[..] else {
+            let _ = writeln!(std::io::stderr(), "usage: cargo run -p {package} -- SEED COUNT");
+            return ExitCode::from(2);
+        };
+        for seed in (first..).take(usize::try_from(count).unwrap_or(usize::MAX)) {
+            let mut random = Random(seed);
+            // Neighboring seeds start out alike; a few draws pull them apart.
+            for _ in 0..16 {
+                random.below(1);
+            }
+            let mut case = Case::draw(seed, &mut random);
+            let result = catch_unwind(AssertUnwindSafe(|| test(&mut case, &mut random)));
+            if result.is_err() {
+                Self::report(package, seed, &case);
+                return ExitCode::FAILURE;
+            }
+        }
+        let _ = writeln!(std::io::stdout(), "{package}: {count} cases passed from seed {first}");
+        ExitCode::SUCCESS
+    }
+
+    fn report(package: &str, seed: u64, case: &Case) {
+        let text = json!({
+            "seed": seed,
+            "config": case.config,
+            "shocks": case.shocks,
+            "input": case.input,
+        })
+        .to_string();
+        let path = PathBuf::from("failures").join(format!("{package}-{seed}.json"));
+        let saved = std::fs::create_dir_all("failures").and_then(|()| std::fs::write(&path, &text));
+        let mut stderr = std::io::stderr().lock();
+        let _ = match saved {
+            Ok(()) => writeln!(stderr, "input saved to {}", path.display()),
+            Err(error) => writeln!(stderr, "cannot save {}: {error}\n{text}", path.display()),
+        };
+        let _ = writeln!(stderr, "reproduce: cargo run -p {package} -- {seed} 1");
+    }
+}

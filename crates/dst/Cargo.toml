@@ -1,0 +1,20 @@
+[package]
+name = "sugarscape-dst"
+description = "Deterministic simulation testing against an independent model of the rules."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "sim"
+path = "src/main.rs"
+
+[dependencies]
+sugarscape-engine.workspace = true
+
+serde_json.workspace = true
+
+[lints]
+workspace = true

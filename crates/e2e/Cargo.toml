@@ -1,0 +1,23 @@
+[package]
+name = "sugarscape-e2e"
+description = "End-to-end checks: the real binary, real files, and an independent Parquet reader."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "e2e"
+path = "src/main.rs"
+
+[dependencies]
+sugarscape-engine.workspace = true
+sugarscape-metrics.workspace = true
+sugarscape-experiments.workspace = true
+
+parquet.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

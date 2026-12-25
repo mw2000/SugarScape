@@ -1,0 +1,23 @@
+[package]
+name = "sugarscape-fuzz"
+description = "Seeded mutation fuzzing of configurations, snapshots, and experiments on stable Rust."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "fuzz"
+path = "src/main.rs"
+
+[dependencies]
+sugarscape-dst.workspace = true
+sugarscape-engine.workspace = true
+sugarscape-experiments.workspace = true
+
+blake3.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
