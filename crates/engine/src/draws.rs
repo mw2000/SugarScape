@@ -1,0 +1,39 @@
+/// What a draw decides. Distinct purposes never share a value.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Purpose {
+    Placement = 1,
+    Vision = 2,
+    Metabolism = 3,
+    Priority = 4,
+    Terrain = 5,
+}
+
+/// Counter-based randomness: a pure function of seed, purpose, tick, and entity.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Draws(pub(crate) u64);
+
+impl Draws {
+    pub(crate) fn value(self, purpose: Purpose, tick: u32, entity: u32) -> u64 {
+        let keyed = Self::mix(self.0) ^ purpose as u64;
+        Self::mix(Self::mix(keyed) ^ (u64::from(tick) << 32 | u64::from(entity)))
+    }
+
+    /// Uniform in `0..limit`, with bias below `limit / 2^64`.
+    pub(crate) fn below(self, purpose: Purpose, entity: u32, limit: u32) -> u32 {
+        let scaled = u128::from(self.value(purpose, 0, entity)) * u128::from(limit);
+        u32::try_from(scaled >> 64).expect("a scaled draw is below its limit")
+    }
+
+    /// Uniform in an inclusive range.
+    pub(crate) fn within(self, purpose: Purpose, entity: u32, [low, high]: [u32; 2]) -> u32 {
+        low + self.below(purpose, entity, high - low + 1)
+    }
+
+    /// The `SplitMix64` output function. Wrapping is the algorithm, not an accident.
+    fn mix(value: u64) -> u64 {
+        let mut z = value.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+}

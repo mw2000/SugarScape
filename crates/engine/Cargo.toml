@@ -1,0 +1,16 @@
+[package]
+name = "sugarscape-engine"
+description = "Deterministic, IO-free spatial economy: transition, accounting, and snapshots."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+blake3.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

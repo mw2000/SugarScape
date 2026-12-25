@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+repository = "https://github.com/mw2000/sugarscape"
+
+[workspace.dependencies]
+sugarscape-dst = { path = "crates/dst" }
+sugarscape-engine = { path = "crates/engine" }
+sugarscape-metrics = { path = "crates/metrics" }
+sugarscape-experiments = { path = "crates/experiments" }
+
+toml = "1"
+blake3 = "1"
+serde = "1.0"
+tracing = "0.1"
+thiserror = "2.0"
+serde_json = "1.0"
+tracing-subscriber = "0.3"
+parquet = { version = "60", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unused_qualifications = "warn"
+unreachable_pub = "warn"
+unused_must_use = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+allow_attributes_without_reason = "warn"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only"
+overflow-checks = true
