@@ -1,7 +1,8 @@
 # sugarscape-engine
 
 The scalar spatial economy. `Simulation::new` draws a cohort, `step` applies
-one exogenous shock and advances the economy by one tick, `snapshot` captures
+one exogenous shock and advances the economy by one tick, `act` does the same
+with decisions from outside, `enact` changes the government's policy, `snapshot` captures
 a canonical continuation, and `restore` validates and resumes one. The order
 of operations is part of the model; see `ARCHITECTURE.md`.
 

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "sugarscape"
+description = "Deterministic artificial economies for multi-agent reinforcement learning."
+readme = "README.md"
+requires-python = ">=3.11"
+dynamic = ["version"]
+dependencies = ["gymnasium>=1.1", "numpy>=1.26", "pettingzoo>=1.25"]
+
+[project.optional-dependencies]
+train = ["sb3-contrib>=2.6", "stable-baselines3>=2.6"]
+
+[tool.maturin]
+module-name = "sugarscape._native"
+python-source = "."
+include = ["sugarscape/py.typed"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "A", "ANN0", "ANN2", "B", "BLE", "C4", "D", "E", "EM", "F", "FBT", "I", "N", "NPY", "PERF",
+    "PIE", "RET", "SIM", "TC", "TRY", "UP", "W",
+]
+ignore = ["D203", "D213"]

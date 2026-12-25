@@ -1,0 +1,28 @@
+[package]
+name = "sugarscape-python"
+description = "Python module over batches of worlds. Converts arrays and nothing else."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+# There is nothing to test without an interpreter; see `check.py`.
+test = false
+doctest = false
+
+[dependencies]
+sugarscape-engine.workspace = true
+sugarscape-learning.workspace = true
+
+numpy.workspace = true
+serde_json.workspace = true
+serde = { workspace = true, features = ["derive"] }
+tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
+pyo3 = { workspace = true, features = ["abi3-py311", "extension-module"] }
+
+[lints]
+workspace = true

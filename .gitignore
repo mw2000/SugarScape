@@ -3,3 +3,4 @@ __pycache__
 /target/
 /results/
 /failures/
+*.so

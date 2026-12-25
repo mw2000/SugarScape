@@ -21,17 +21,14 @@ impl Oracle {
         let mut asks = BTreeMap::new();
         for agent in self.agents.values() {
             let precedence = (engine.draw(Purpose::Auction, agent.id), agent.id);
+            let thrift = self.actions.get(&agent.id).and_then(|action| action.thrift);
+            let thrift = thrift.unwrap_or(market.thrift);
             let pays = |price: u64| price + Self::percent(price, rate);
             let wants = |price: u64| {
                 let cost = pays(price);
                 cost < agent.cash && {
-                    let (value, scale) = Self::worth(
-                        agent,
-                        good,
-                        agent.wealth[good] + 1,
-                        agent.cash - cost,
-                        market.thrift,
-                    );
+                    let (value, scale) =
+                        Self::worth(agent, good, agent.wealth[good] + 1, agent.cash - cost, thrift);
                     value >= cost * scale
                 }
             };
@@ -42,8 +39,7 @@ impl Oracle {
             let refuses = |price: u64| {
                 agent.wealth[good] < 2 || {
                     let kept = agent.wealth[good] - 1;
-                    let (value, scale) =
-                        Self::worth(agent, good, kept, agent.cash + price, market.thrift);
+                    let (value, scale) = Self::worth(agent, good, kept, agent.cash + price, thrift);
                     value > price * scale
                 }
             };
@@ -86,7 +82,9 @@ impl Oracle {
                 let part = |need: u32, held: u64| {
                     f64::from(need) * f64::from(u32::try_from(held).expect("small worlds")).ln()
                 };
-                part(agent.metabolism[good], agent.wealth[good]) + part(market.thrift, agent.cash)
+                let thrift = self.actions.get(&id).and_then(|action| action.thrift);
+                part(agent.metabolism[good], agent.wealth[good])
+                    + part(thrift.unwrap_or(market.thrift), agent.cash)
             };
             let before = [buyer, seller].map(|id| happiness(&self.agents, id));
             let customer = self.agents.get_mut(&buyer).expect("alive");

@@ -13,11 +13,14 @@ repository = "https://github.com/mw2000/sugarscape"
 sugarscape-dst = { path = "crates/dst" }
 sugarscape-engine = { path = "crates/engine" }
 sugarscape-metrics = { path = "crates/metrics" }
+sugarscape-learning = { path = "crates/learning" }
 sugarscape-experiments = { path = "crates/experiments" }
 
 toml = "1"
 blake3 = "1"
+pyo3 = "0.30"
 serde = "1.0"
+numpy = "0.30"
 tracing = "0.1"
 thiserror = "2.0"
 serde_json = "1.0"

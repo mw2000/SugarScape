@@ -13,6 +13,11 @@ impl Simulation {
     #[instrument(level = "trace", skip_all)]
     pub(crate) fn exchange(&mut self, market: Market, flows: &mut Flows) {
         self.rank(Purpose::Auction);
+        self.thrifts.clear();
+        self.thrifts.extend(self.agents.iter().map(|agent| {
+            let wish = self.wishes.binary_search_by_key(&agent.id, |wish| wish.0);
+            wish.map_or(market.thrift, |index| self.wishes[index].1)
+        }));
         let tax = self.config.government.as_ref().map_or(0, |government| government.sales_tax);
         for _ in 0..market.rounds {
             let before = flows.sold;
@@ -27,16 +32,16 @@ impl Simulation {
 
     /// Match the highest bids with the lowest asks. Equal prices go to the higher draw.
     fn auction(&mut self, market: Market, tax: u32, good: usize, flows: &mut Flows) {
-        let Self { agents, order, bids, asks, .. } = self;
+        let Self { agents, order, bids, asks, thrifts, .. } = self;
         bids.clear();
         asks.clear();
         for &(_, slot) in order.iter() {
-            let agent = &agents[slot as usize];
-            let bid = Self::before_tax(Self::outlay(agent, good, market.thrift), tax);
+            let (agent, thrift) = (&agents[slot as usize], thrifts[slot as usize]);
+            let bid = Self::before_tax(Self::outlay(agent, good, thrift), tax);
             if bid > 0 {
                 bids.push((bid, slot));
             }
-            asks.extend(Self::ask(agent, good, market.thrift).map(|ask| (ask, slot)));
+            asks.extend(Self::ask(agent, good, thrift).map(|ask| (ask, slot)));
         }
         // Stable sorts keep the order of the draws.
         bids.sort_by_key(|&(price, _)| Reverse(price));

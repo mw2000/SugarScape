@@ -2,8 +2,11 @@
 
 use std::process::ExitCode;
 
-use sugarscape_dst::{Harness, Scenario};
+use sugarscape_dst::{Harness, Rollout, Scenario};
 
 fn main() -> ExitCode {
-    Harness::launch(env!("CARGO_PKG_NAME"), Scenario::run)
+    Harness::launch(env!("CARGO_PKG_NAME"), |case, random| {
+        Scenario::run(case, random);
+        Rollout::run(case, random);
+    })
 }

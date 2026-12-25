@@ -1,6 +1,6 @@
 # Architecture
 
-`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 3.
+`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 3.
 
 ## Why start again?
 
@@ -11,7 +11,7 @@ In `legacy/main.py` the constructor receives one draw per trait for the entire c
 Use contiguous row-major cells and living agents sorted by identity. Identities count up and are never reused. Founders get distinct cells, independent traits, age zero and the same endowment of each good and of money; cells start full. Sugar has terraces around two maxima. Spice, when configured, has them in the other two corners. The scattered map shuffles each good's capacities, so the two maps differ only in arrangement. Every mechanism after step 4 is off by default. Each tick:
 
 1. **Renew.** Remove up to the shock amount of each good per cell, then grow to the local cap at the configured rate.
-2. **Propose.** From the same occupancy image, choose among home and vacant cells along four cardinal rays. Maximize value, then minimize distance, then row-major index. With one good, value is sugar. With two, it is `m1 * w2 * sugar + m2 * w1 * spice` for metabolisms `m` and holdings `w`: units weighted by the agent's marginal rate of substitution. Occupants do not block sight. Bounded edges stop a ray; toroidal edges wrap.
+2. **Propose.** From the same occupancy image, choose among home and vacant cells along four cardinal rays. Maximize value, then minimize distance, then row-major index. With one good, value is sugar. With two, it is `m1 * w2 * sugar + m2 * w1 * spice` for metabolisms `m` and holdings `w`: units weighted by the agent's marginal rate of substitution. An agent with a path of its own takes that instead, as in ADR 8. Occupants do not block sight. Bounded edges stop a ray; toroidal edges wrap.
 3. **Move.** The highest seeded priority wins each destination (larger ID breaks ties). Losers stay. No swaps or fallback search. This avoids order-dependent access to vacated land; index ties introduce a directional bias.
 4. **Live.** Harvest everything on the cell and eat up to metabolism. Agents left without any one good, or as old as their lifespan, die and leave the map.
 5. **Bequeath.** With inheritance, split each estate, good by good, equally among the children still alive after step 4; leftover units go to the eldest, one each. Without inheritance or heirs, destroy it. Cash with heirs pays the estate tax and is then split the same way; cash without heirs falls to the treasury, or is lost where there is no government.
@@ -60,3 +60,13 @@ A government owns one account, the treasury, and can spend only what is in it. I
 At each assessment every agent first pays income tax on its auction revenue since the last one, by marginal brackets, then wealth tax on the cash left. Sales tax and estate tax are collected as they arise. Income is revenue, not profit, and harvests, barter, transfers and bequests are not income. Taxes round down to whole units. Tax beyond an agent's cash is forgiven and reported as `uncollected`, so no one owes money.
 
 The promise is `transfer` per person, to everyone or to those with less cash than `below`. Money is created only if the treasury falls short of the promise. If the funds are still too small, everybody's payment is cut alike, the gap is reported as `shortfall`, and the indivisible remainder stays in the treasury. An unfunded basic income therefore cannot occur, unlike in the Python model.
+
+## ADR 8: decisions from outside
+
+A tick accepts either no actions or one per living agent. An action can name a path, a thrift, both or neither; what it leaves open follows the rules above, so a mixed population needs no second code path and no actions at all give the same history as before. Everything else stays involuntary: agents eat, bargain, bid and have children by rule. A thrift is this tick's weight of money in ADR 6, so it is a savings decision that cannot break an account.
+
+Path 0 stays home. Path `1 + 4 * (distance - 1) + direction` leads along a ray, with directions west, east, north and south, so a number means the same for agents with different sight. An agent may name any free cell it sees. It still loses the cell to a claimant with a higher draw, and then stays. The engine refuses a whole tick for one illegal action and leaves the state unchanged. The batch above it turns a closed path into staying home, because the checkers of Gymnasium and PettingZoo sample without a mask.
+
+`enact` replaces a government's policy between ticks. The period and the mint are fixed when the world is founded: they are the budget rules a planner works under, and the bound on money in a snapshot depends on them. The policy in force is part of the state.
+
+Actions are not stored in a snapshot, and there is no file format for them. A learned run is reproduced by its policy and seeds, not by `replay`. Python exchanges whole tables with Rust, never single agents. Threads take whole worlds, as in ADR 3.

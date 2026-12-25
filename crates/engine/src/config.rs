@@ -152,7 +152,7 @@ impl Config {
         }
     }
 
-    fn validate_government(government: &Government) -> Result<(), Error> {
+    pub(crate) fn validate_government(government: &Government) -> Result<(), Error> {
         let Government { sales_tax, wealth_tax, estate_tax, .. } = *government;
         let brackets = &government.income_tax;
         let rates = brackets.iter().map(|bracket| bracket[1]);
@@ -193,6 +193,36 @@ impl Config {
     /// Number of goods in this world.
     pub(crate) fn goods(&self) -> usize {
         1 + usize::from(self.spice.is_some())
+    }
+
+    /// Every cell an agent sees from its home, ray by ray: west, east, north, and south. Gives the
+    /// direction, the distance, and the cell. A torus shows no cell twice in one direction.
+    pub(crate) fn sight(
+        &self,
+        home: u32,
+        vision: u32,
+    ) -> impl Iterator<Item = (u32, u32, u32)> + use<> {
+        let (width, height, torus) = (self.width, self.height, self.torus);
+        let (x, y) = (home % width, home / width);
+        // Cells before the edge, cells in the ring, index stride, and whether indexes grow.
+        let rays = [
+            (x, width, 1, false),
+            (width - 1 - x, width, 1, true),
+            (y, height, width, false),
+            (height - 1 - y, height, width, true),
+        ];
+        (0..).zip(rays).flat_map(move |(direction, (edge, ring, stride, forward))| {
+            let reach = if torus { ring - 1 } else { edge };
+            (1..=vision.min(reach)).map(move |distance| {
+                let (cells, ahead) = if distance <= edge {
+                    (distance, forward)
+                } else {
+                    (ring - distance, !forward)
+                };
+                let site = if ahead { home + cells * stride } else { home - cells * stride };
+                (direction, distance, site)
+            })
+        })
     }
 
     /// Adjacent cells, never the cell itself. A narrow torus can repeat one.

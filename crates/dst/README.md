@@ -8,6 +8,11 @@ with `Oracle`, a slow restatement of the rules that shares no code with the
 engine and takes only its random draws, and with a second engine resumed from a
 snapshot.
 
+Agents may also act on their own, legally or not, and governments change their
+policy. `Rollout` then plays a few worlds through a threaded `Batch` and
+rebuilds its observations, masks, rewards, and scores from the same worlds
+stepped one by one.
+
 ```text
 cargo run -p sugarscape-dst -- 1 1000     # seeds 1 to 1000
 ```

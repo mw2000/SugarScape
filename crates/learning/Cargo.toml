@@ -1,0 +1,17 @@
+[package]
+name = "sugarscape-learning"
+description = "Batched observations, actions, and rewards for policies outside the engine."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sugarscape-engine.workspace = true
+sugarscape-metrics.workspace = true
+
+tracing.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 use serde_json::json;
 use sugarscape_dst::{Case, Random};
-use sugarscape_engine::{Config, Government, Origin, Simulation};
+use sugarscape_engine::{Action, Config, Government, Origin, Simulation};
 use sugarscape_experiments::Experiment;
 
 /// Inputs that arrive from outside the program.
@@ -268,9 +268,26 @@ impl Targets {
         }
     }
 
-    /// The engine audits itself on every step; surviving a few is the check.
+    fn act(random: &mut Random) -> Action {
+        let mut value = || match random.below(8) {
+            0..5 => None,
+            5 => Some(Self::BOUNDARIES[random.below(20) as usize]),
+            _ => Some(random.below(24)),
+        };
+        Action { path: value(), thrift: value() }
+    }
+
+    /// The engine audits itself on every step; surviving a few is the check. Hostile actions must
+    /// be refused without a trace or leave a possible state.
     fn live(simulation: &mut Simulation, random: &mut Random) {
         for _ in 0..4 {
+            let actions: Vec<_> = simulation.agents().iter().map(|_| Self::act(random)).collect();
+            let before = simulation.fingerprint();
+            if simulation.act(0, &actions).is_ok() {
+                Self::is_possible(simulation);
+            } else {
+                assert_eq!(simulation.fingerprint(), before, "a refused tick left a trace");
+            }
             let shock = random.within(0, simulation.config().capacity);
             if simulation.step(shock).is_err() {
                 // Only a restored clock or identity counter near its end refuses.

@@ -1,0 +1,225 @@
+"""End-to-end checks of the installed package against the public APIs and the command line."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import warnings
+from pathlib import Path
+
+import numpy as np
+from gymnasium.utils.env_checker import check_env
+from pettingzoo.test import parallel_api_test, parallel_seed_test
+
+from sugarscape import (
+    INDICATORS,
+    OBJECTIVES,
+    ForagerEnv,
+    ForagerVectorEnv,
+    PlannerEnv,
+    PlannerVectorEnv,
+    SocietyEnv,
+    Worlds,
+)
+
+ECONOMY = {
+    "width": 20,
+    "height": 20,
+    "agents": 60,
+    "wealth": 5,
+    "metabolism": [1, 2],
+    "spice": [1, 2],
+    "trade": 2,
+    "lifespan": [30, 60],
+    "fertility": [8, 40],
+    "inheritance": True,
+    "cash": 1000,
+    "market": {"rounds": 3},
+    "government": {"transfer": 100, "period": 5, "income_tax": [[0, 1000]]},
+}
+FORAGING = {"width": 16, "height": 16, "agents": 40}
+CHOICES = {"income_tax": [[], [[0, 2500]]], "sales_tax": [0, 500, 2000]}
+WEIGHTS = {"utilitarian": 1.0, "survival": 2.0}
+
+
+def refuses(call: object, *arguments: object, **options: object) -> None:
+    """Require a ValueError or IndexError, not a crash."""
+    try:
+        call(*arguments, **options)
+    except (ValueError, IndexError, OverflowError):
+        return
+    message = f"{call} accepted {arguments} {options}"
+    raise AssertionError(message)
+
+
+def contracts() -> None:
+    """Pass the checkers of Gymnasium and PettingZoo."""
+    with warnings.catch_warnings():
+        # Unbounded observations and rewards are intended.
+        warnings.filterwarnings("ignore", message=".*(infinity|Casting|render).*")
+        check_env(ForagerEnv(ECONOMY, thrifts=(0, 1, 16)), skip_render_check=True)
+        check_env(ForagerEnv(ECONOMY, moves=False, thrifts=(0, 9)), skip_render_check=True)
+        planner = PlannerEnv(ECONOMY, choices=CHOICES, objectives=WEIGHTS, periods=6)
+        check_env(planner, skip_render_check=True)
+        for world in (FORAGING, ECONOMY):
+            parallel_api_test(SocietyEnv(world, ticks=60), num_cycles=300)
+            parallel_seed_test(lambda world=world: SocietyEnv(world, ticks=40), num_cycles=60)
+
+
+def society() -> None:
+    """Follow births and deaths, and match the batch interface underneath."""
+    env = SocietyEnv(ECONOMY, ticks=100, thrifts=(0, 2, 8))
+    observations, _ = env.reset(seed=3)
+    twin = Worlds(ECONOMY, [0])
+    twin.load(0, env.worlds.snapshot(0))
+    random = np.random.default_rng(1)
+    born = died = 0
+    while env.agents:
+        acting = list(env.agents)
+        masks = np.array([observations[agent]["action_mask"] for agent in acting])
+        chosen = np.array([random.choice(np.flatnonzero(mask)) for mask in masks])
+        paths, thrifts = env.actions.decode(chosen)
+        rewards, alive = twin.step(paths, thrifts)
+        observations, gained, ended, _, _ = env.step(dict(zip(acting, chosen, strict=True)))
+        assert env.worlds.fingerprint(0) == twin.fingerprint(0)
+        assert [gained[agent] for agent in acting] == rewards.tolist()
+        assert [not ended[agent] for agent in acting] == alive.tolist()
+        born += len(observations) - len(acting)
+        died += int((~alive).sum())
+        assert env.state().shape == (len(INDICATORS),)
+    assert born > 0
+    assert died > 0
+
+
+def vectors() -> None:
+    """Match vectors with single environments, whatever the number of threads."""
+    random = np.random.default_rng(2)
+    options = {"ticks": 50, "thrifts": (0, 4)}
+    vector = ForagerVectorEnv(ECONOMY, 5, workers=3, **options)
+    serial = ForagerVectorEnv(ECONOMY, 5, **options)
+    first, second = vector.reset(seed=9), serial.reset(seed=9)
+    done, episodes = np.zeros(5, dtype=bool), 0
+    for _ in range(150):
+        np.testing.assert_array_equal(first[0], second[0])
+        np.testing.assert_array_equal(first[-1]["action_mask"], second[-1]["action_mask"])
+        actions = random.integers(vector.single_action_space.n, size=5)
+        first, second = vector.step(actions), serial.step(actions)
+        _, rewards, terminated, truncated, _ = first
+        # The step after an episode founds a world and brings nothing.
+        assert not rewards[done].any()
+        assert not (terminated | truncated)[done].any()
+        done = terminated | truncated
+        episodes += done.sum()
+        assert not first[0][terminated].any()
+    assert episodes > 5
+
+    planners = PlannerVectorEnv(ECONOMY, 3, choices=CHOICES, objectives=WEIGHTS, periods=4)
+    planners.reset(seed=5)
+    for step in range(1, 11):
+        action = planners.action_space.sample()
+        _, rewards, terminated, truncated, infos = planners.step(action)
+        fresh = step % 5 == 0
+        assert truncated.all() == (step % 5 == 4)
+        assert not terminated.any()
+        scores = dict(zip(OBJECTIVES, infos["objectives"].T, strict=True))
+        expected = scores["utilitarian"] + 2 * scores["survival"]
+        np.testing.assert_allclose(rewards, 0 if fresh else expected)
+        for world in range(3):
+            in_force = planners.worlds.policy(world)
+            assert fresh or in_force == planners.policy(action[world])
+
+    # Inhabitants who leave everything to the rule are the rule.
+    def idle(seen: np.ndarray, _: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        assert seen.shape[1] == 9
+        return np.full(len(seen), -1), np.zeros(len(seen), dtype=np.int64)
+
+    options = {"choices": CHOICES, "objectives": WEIGHTS, "periods": 4}
+    ruled = PlannerVectorEnv(ECONOMY, 2, **options)
+    lived = PlannerVectorEnv(ECONOMY, 2, inhabitants=idle, blocks=("own",), **options)
+    ruled.reset(seed=6)
+    lived.reset(seed=6)
+    for _ in range(6):
+        action = ruled.action_space.sample()
+        for one, other in zip(ruled.step(action)[:4], lived.step(action)[:4], strict=True):
+            np.testing.assert_array_equal(one, other)
+
+
+def command_line(program: str) -> None:
+    """Reach the states that the command line records, tick by tick from the same seeds."""
+    rows = [f"{key} = {json.dumps(value)}" for key, value in ECONOMY.items() if key != "market"]
+    rows = [row for row in rows if not row.startswith("government")]
+    study = "\n".join(
+        [
+            'version = 1\nname = "bridge"\nticks = 60\nseed = 4\nreplications = 2\n[world]',
+            *rows,
+            "market = { rounds = 3 }",
+            "government = { transfer = 100, period = 5, income_tax = [[0, 1000]] }",
+            '[[arms]]\nname = "only"\n',
+        ]
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        file = Path(directory, "bridge.toml")
+        file.write_text(study)
+        subprocess.run([program, "run", file, "--out", directory], check=True, capture_output=True)
+        arm = Path(directory, "bridge", "only")
+        runs = json.loads((arm / "manifest.json").read_text())["runs"]
+        worlds = Worlds(ECONOMY, [run["seed"] for run in runs])
+        worlds.advance(50)
+        assert [worlds.fingerprint(w) for w in (0, 1)] == [
+            run["checkpoints"][0]["fingerprint"] for run in runs
+        ]
+        # A policy that leaves everything to the rule is the rule.
+        for _ in range(10):
+            worlds.step(np.full(len(worlds.identities()), -1))
+        assert [worlds.snapshot(w) for w in (0, 1)] == [
+            (arm / f"{run['seed']}.snapshot").read_bytes() for run in runs
+        ]
+
+
+def refusals() -> None:
+    """Turn bad input into exceptions and keep going."""
+    refuses(Worlds, {"width": 0}, [1])
+    refuses(Worlds, {"agnets": 1}, [1])
+    refuses(Worlds, FORAGING, [-1])
+    refuses(Worlds, FORAGING, [1], reach=0)
+    refuses(Worlds, FORAGING, [1], blocks=["everything"])
+    refuses(Worlds, FORAGING, [1], reward="fame")
+    refuses(Worlds, FORAGING, [1], workers=0)
+    refuses(PlannerEnv, FORAGING, choices=CHOICES, objectives=WEIGHTS)
+    refuses(PlannerEnv, ECONOMY, choices={"mint": [1], "tax": [2]}, objectives=WEIGHTS)
+    refuses(PlannerEnv, ECONOMY, choices=CHOICES, objectives={"glory": 1.0})
+    worlds = Worlds(FORAGING, [1])
+    before = worlds.fingerprint(0)
+    stay = np.zeros(40, dtype=np.int64)
+    refuses(worlds.step, stay[1:])
+    refuses(worlds.step, stay - 2)
+    refuses(worlds.step, stay, stay + 1)
+    refuses(worlds.step, stay, stay[1:])
+    refuses(worlds.load, 0, b"SGRS")
+    refuses(worlds.load, 0, Worlds(ECONOMY, [1]).snapshot(0))
+    refuses(worlds.reset, 1, 1)
+    refuses(worlds.enact, 0, "{}")
+    assert worlds.fingerprint(0) == before
+    # A closed path means staying home.
+    twin = Worlds(FORAGING, [1])
+    _, paths = worlds.observe()
+    closed = np.where(paths.all(axis=1), 0, paths.argmin(axis=1))
+    worlds.step(closed)
+    twin.step(stay)
+    assert worlds.fingerprint(0) == twin.fingerprint(0)
+
+
+def main() -> None:
+    """Run every check. The argument is the path of the `sugarscape` program."""
+    [program] = sys.argv[1:]
+    for check in (contracts, society, vectors, refusals):
+        check()
+        print("ok  ", check.__name__)
+    command_line(program)
+    print("ok   command_line")
+
+
+if __name__ == "__main__":
+    main()

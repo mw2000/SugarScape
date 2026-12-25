@@ -85,7 +85,8 @@ impl Case {
         Self { config, shocks: Vec::new(), input: Value::Null }
     }
 
-    fn government(random: &mut Random) -> Government {
+    /// Draw a policy, often an extreme one.
+    pub(crate) fn government(random: &mut Random) -> Government {
         let mut rate = || match random.below(4) {
             0 => 0,
             1 => Government::WHOLE,

@@ -1,5 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+mod action;
+pub use action::Action;
+
 mod barter;
 
 mod config;

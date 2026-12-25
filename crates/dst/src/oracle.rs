@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sugarscape_engine::{Agent, Config, Flows, Origin, Purpose, Simulation};
+use sugarscape_engine::{Action, Agent, Config, Flows, Government, Origin, Purpose, Simulation};
 
 /// The rules of `ARCHITECTURE.md`, written for obviousness: coordinates, maps, and full scans.
 #[derive(Debug)]
@@ -13,6 +13,8 @@ pub struct Oracle {
     land: [Vec<u32>; 2],
     capacities: [Vec<u32>; 2],
     pub(crate) agents: BTreeMap<u32, Agent>,
+    /// What each acting agent decided this tick, by identity.
+    pub(crate) actions: BTreeMap<u32, Action>,
 }
 
 impl Oracle {
@@ -42,14 +44,24 @@ impl Oracle {
         }
         assert_eq!(simulation.land(), &capacities, "land starts full");
         let (land, identities) = (capacities.clone(), config.agents);
-        let oracle =
-            Self { config, tick: 0, goods, treasury: 0, identities, land, capacities, agents };
+        let oracle = Self {
+            config,
+            tick: 0,
+            goods,
+            treasury: 0,
+            identities,
+            land,
+            capacities,
+            agents,
+            actions: BTreeMap::new(),
+        };
         oracle.compare(simulation);
         oracle
     }
 
     /// Advance one tick, taking only random draws from the engine, which has yet to step.
-    pub fn step(&mut self, shock: u32, engine: &Simulation) -> Flows {
+    pub fn step(&mut self, shock: u32, actions: &[Action], engine: &Simulation) -> Flows {
+        self.actions = self.agents.keys().copied().zip(actions.iter().copied()).collect();
         let mut flows = Flows::default();
         self.renew(shock, &mut flows);
         self.migrate(engine);
@@ -88,7 +100,15 @@ impl Oracle {
         let occupied: BTreeSet<u32> = self.agents.values().map(|agent| agent.position).collect();
         let mut contests: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for agent in self.agents.values() {
-            let target = self.choose(agent, &occupied);
+            let path = self.actions.get(&agent.id).and_then(|action| action.path);
+            let target = match path {
+                Some(path) => {
+                    let cell = self.follow(agent, path).expect("a path in sight");
+                    assert!(path == 0 || !occupied.contains(&cell), "an illegal path");
+                    cell
+                }
+                None => self.choose(agent, &occupied),
+            };
             if target != agent.position {
                 contests.entry(target).or_default().push(agent.id);
             }
@@ -99,6 +119,52 @@ impl Oracle {
             let winner = winner.expect("a contest has claimants");
             self.agents.get_mut(&winner).expect("claimants are alive").position = target;
         }
+    }
+
+    /// Every path in an agent's sight, found by trying them all, with its cell and whether the
+    /// agent may take it.
+    #[must_use]
+    pub fn paths(&self, agent: &Agent) -> BTreeMap<u32, (u32, bool)> {
+        let occupied: BTreeSet<u32> = self.agents.values().map(|agent| agent.position).collect();
+        (0..=4 * agent.vision + 4)
+            .filter_map(|path| {
+                let cell = self.follow(agent, path)?;
+                Some((path, (cell, path == 0 || !occupied.contains(&cell))))
+            })
+            .collect()
+    }
+
+    /// Walk a path one cell at a time.
+    fn follow(&self, agent: &Agent, path: u32) -> Option<u32> {
+        let (width, height) = (self.config.width, self.config.height);
+        if path == 0 {
+            return Some(agent.position);
+        }
+        let (direction, distance) = ((path - 1) % 4, (path - 1) / 4 + 1);
+        if distance > agent.vision {
+            return None;
+        }
+        let (mut x, mut y) = (agent.position % width, agent.position / width);
+        for _ in 0..distance {
+            let (at, length) = if direction < 2 { (&mut x, width) } else { (&mut y, height) };
+            let next = if direction % 2 == 0 { at.checked_sub(1) } else { Some(*at + 1) };
+            *at = match next.filter(|&next| next < length) {
+                Some(next) => next,
+                None if !self.config.torus => return None,
+                None if direction % 2 == 0 => length - 1,
+                None => 0,
+            };
+            // Having come around, there is nothing further to see.
+            if y * width + x == agent.position {
+                return None;
+            }
+        }
+        Some(y * width + x)
+    }
+
+    /// Put another policy into force.
+    pub fn enact(&mut self, policy: Government) {
+        self.config.government = Some(policy);
     }
 
     /// Harvest, eat, die, and inherit.

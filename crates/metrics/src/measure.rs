@@ -200,7 +200,7 @@ impl Metrics {
             theil: (theil / n.max(1.0)).max(0.0),
             bottom_half_share: approximate(twice_lower) / approximate((2 * total).max(1)),
             poverty_rate: f64::from(u32::try_from(poor).expect("subset of survivors")) / n.max(1.0),
-            welfare: agents.iter().map(welfare).sum::<f64>() / n.max(1.0),
+            welfare: agents.iter().map(Self::welfare_of).sum::<f64>() / n.max(1.0),
             mean_cash: approximate(cash) / n.max(1.0),
             cash_gini,
             sugar_price: price(0),
@@ -212,6 +212,14 @@ impl Metrics {
 }
 
 impl Metrics {
+    /// Geometric mean of an agent's goods, weighted by metabolism. With one good it is the holding.
+    #[must_use]
+    pub fn welfare_of(agent: &Agent) -> f64 {
+        let [sugar, spice] = agent.wealth.map(|units| approximate(units.into()));
+        let [a, b] = agent.metabolism.map(f64::from);
+        if b > 0.0 { ((a * sugar.ln() + b * spice.ln()) / (a + b)).exp() } else { sugar }
+    }
+
     /// Units of all goods gathered: total production.
     #[must_use]
     pub fn harvest(&self) -> f64 {
@@ -235,13 +243,6 @@ fn concentration(sorted: &[u64]) -> (u128, f64) {
 
 fn holdings(agent: &Agent) -> u64 {
     agent.wealth.iter().sum()
-}
-
-/// Geometric mean of the goods, weighted by metabolism. With one good it is the holding.
-fn welfare(agent: &Agent) -> f64 {
-    let [sugar, spice] = agent.wealth.map(|units| approximate(units.into()));
-    let [a, b] = agent.metabolism.map(f64::from);
-    if b > 0.0 { ((a * sugar.ln() + b * spice.ln()) / (a + b)).exp() } else { sugar }
 }
 
 /// Spearman's coefficient with tied values sharing their mean rank. Zero if either side is constant.

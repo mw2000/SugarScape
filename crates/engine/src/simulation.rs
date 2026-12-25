@@ -5,12 +5,12 @@ use tracing::{Span, field, info, instrument};
 use crate::draws::{Draws, Purpose};
 use crate::family::Estate;
 use crate::terrain::Terrain;
-use crate::{Agent, Basket, Config, Error, Flows};
+use crate::{Action, Agent, Basket, Config, Error, Flows};
 
 /// Nobody stands on the cell and nobody has claimed it.
 pub(crate) const VACANT: u32 = u32::MAX;
 /// An agent stands on the cell. Any other value is the slot of the leading claimant.
-const OCCUPIED: u32 = u32::MAX - 1;
+pub(crate) const OCCUPIED: u32 = u32::MAX - 1;
 
 /// One independent economy.
 #[derive(Clone, Debug)]
@@ -32,6 +32,10 @@ pub struct Simulation {
     pub(crate) bids: Vec<(u64, u32)>,
     /// Lowest price and slot of every seller, best first, during an auction.
     pub(crate) asks: Vec<(u64, u32)>,
+    /// Weight of money chosen by each agent that chose one this tick, sorted by identity.
+    pub(crate) wishes: Vec<(u32, u32)>,
+    /// Per agent slot: the weight of money during the auctions.
+    pub(crate) thrifts: Vec<u32>,
     /// Money the government holds.
     pub(crate) treasury: u64,
     /// Estates of this tick's dead, sorted by identity.
@@ -107,6 +111,8 @@ impl Simulation {
             sites,
             bids: Vec::new(),
             asks: Vec::new(),
+            wishes: Vec::new(),
+            thrifts: Vec::new(),
             treasury,
             estates: Vec::new(),
             order: Vec::new(),
@@ -120,7 +126,7 @@ impl Simulation {
         simulation
     }
 
-    /// Configuration this world was founded with.
+    /// Configuration this world was founded with, and the policy now in force.
     #[must_use]
     pub fn config(&self) -> &Config {
         &self.config
@@ -162,16 +168,27 @@ impl Simulation {
         Draws(self.config.seed).value(purpose, self.tick, id)
     }
 
-    /// Advance one tick. The shock removes up to that much of each good from every cell
-    /// first.
+    /// Advance one tick in which everyone follows the built-in rule. The shock removes up to that
+    /// much of each good from every cell first.
     ///
     /// # Errors
     ///
     /// Refuses a shock above the peak capacity, a tick past `Config::TICKS_MAX`, and a tick
     /// that could run out of identities.
+    pub fn step(&mut self, shock: u32) -> Result<Flows, Error> {
+        self.act(shock, &[])
+    }
+
+    /// Advance one tick with one action per living agent, in the order of `agents`. No actions
+    /// at all leave everyone to the built-in rule.
+    ///
+    /// # Errors
+    ///
+    /// Refuses what `step` refuses, and any action an agent cannot take.
     #[instrument(
+        name = "step",
         level = "debug",
-        skip(self),
+        skip(self, actions),
         fields(
             tick = self.tick,
             population = self.agents.len(),
@@ -180,7 +197,7 @@ impl Simulation {
             deals = field::Empty,
         )
     )]
-    pub fn step(&mut self, shock: u32) -> Result<Flows, Error> {
+    pub fn act(&mut self, shock: u32, actions: &[Action]) -> Result<Flows, Error> {
         if shock > self.config.capacity {
             return Err(Error::Step("shock exceeds the peak capacity"));
         }
@@ -190,10 +207,14 @@ impl Simulation {
         if self.config.fertility.is_some() && self.identities > u32::MAX - self.config.cells() {
             return Err(Error::Step("identities are exhausted"));
         }
+        self.check_actions(actions)?;
+        let wishes = self.agents.iter().zip(actions);
+        self.wishes.clear();
+        self.wishes.extend(wishes.filter_map(|(agent, action)| Some((agent.id, action.thrift?))));
         let next = self.tick + 1;
         let mut flows = Flows::default();
         self.renew(shock, &mut flows);
-        self.propose();
+        self.propose(actions);
         self.settle(next, &mut flows);
         if !self.estates.is_empty() {
             self.bequeath(&mut flows);
@@ -235,12 +256,15 @@ impl Simulation {
         }
     }
 
-    /// Everyone chooses from the same image of the world; the best claim on a cell stands.
+    /// Everyone without a path chooses from the same image of the world; the best claim on a cell stands.
     #[instrument(level = "trace", skip_all)]
-    fn propose(&mut self) {
+    fn propose(&mut self, actions: &[Action]) {
         self.proposals.clear();
         for (slot, agent) in (0_u32..).zip(&self.agents) {
-            let target = if self.config.spice.is_none() {
+            let path = actions.get(slot as usize).and_then(|action| action.path);
+            let target = if let Some(path) = path {
+                self.destination(agent, path).expect("checked before the tick")
+            } else if self.config.spice.is_none() {
                 self.best_site(agent, |site| self.land[0][site])
             } else {
                 // A unit is worth its metabolism over the stock: the marginal rate of substitution.
@@ -269,31 +293,16 @@ impl Simulation {
 
     /// Most valuable, then nearest, then lowest index, among home and visible free cells.
     fn best_site<V: Ord>(&self, agent: &Agent, value: impl Fn(usize) -> V) -> u32 {
-        let (width, height) = (self.config.width, self.config.height);
         let home = agent.position;
-        let (x, y) = (home % width, home / width);
-        let mut best = (value(home as usize), Reverse(0), Reverse(home));
-        // Cells before the edge, cells in the ring, index stride, and whether indexes grow.
-        let rays = [
-            (x, width, 1, false),
-            (width - 1 - x, width, 1, true),
-            (y, height, width, false),
-            (height - 1 - y, height, width, true),
-        ];
-        for (edge, ring, stride, forward) in rays {
-            let reach = if self.config.torus { ring - 1 } else { edge };
-            for distance in 1..=agent.vision.min(reach) {
-                let (cells, ahead) = if distance <= edge {
-                    (distance, forward)
-                } else {
-                    (ring - distance, !forward)
-                };
-                let site = if ahead { home + cells * stride } else { home - cells * stride };
-                if self.sites[site as usize] != OCCUPIED {
-                    best = best.max((value(site as usize), Reverse(distance), Reverse(site)));
+        let staying = (value(home as usize), Reverse(0), Reverse(home));
+        // Folding keeps the four rays four plain loops. Pulling cells one by one is much slower.
+        let best =
+            self.config.sight(home, agent.vision).fold(staying, |best, (_, distance, site)| {
+                if self.sites[site as usize] == OCCUPIED {
+                    return best;
                 }
-            }
-        }
+                best.max((value(site as usize), Reverse(distance), Reverse(site)))
+            });
         best.2.0
     }
 
