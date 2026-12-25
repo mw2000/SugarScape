@@ -20,9 +20,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-    Inhabitants = Callable[
-        [NDArray[np.float32], NDArray[np.bool_]], tuple[NDArray[np.int64], NDArray[np.int64]]
-    ]
+    Inhabitants = Callable[[NDArray[np.float32], NDArray[np.bool_]], tuple[NDArray[np.int64], ...]]
 
 
 class PlannerVectorEnv(VectorEnv):

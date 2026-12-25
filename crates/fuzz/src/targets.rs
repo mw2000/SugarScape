@@ -274,7 +274,7 @@ impl Targets {
             5 => Some(Self::BOUNDARIES[random.below(20) as usize]),
             _ => Some(random.below(24)),
         };
-        Action { path: value(), thrift: value() }
+        Action { path: value(), thrift: value(), markup: value() }
     }
 
     /// The engine audits itself on every step; surviving a few is the check. Hostile actions must

@@ -40,6 +40,7 @@ class ForagerVectorEnv(VectorEnv):
         *,
         ticks: int = 200,
         thrifts: Sequence[int] = (0,),
+        markups: Sequence[int] = (0,),
         moves: bool = True,
         **options: Any,
     ) -> None:
@@ -47,7 +48,7 @@ class ForagerVectorEnv(VectorEnv):
         self.num_envs = num_envs
         self.ticks = ticks
         self.worlds = Worlds(config, [0] * num_envs, focus=0, **options)
-        self.actions = Actions(self.worlds.paths, tuple(thrifts), moves)
+        self.actions = Actions(self.worlds.paths, tuple(thrifts), tuple(markups), moves)
         shape = (self.worlds.width,)
         self.single_observation_space = spaces.Box(-np.inf, np.inf, shape, np.float32)
         self.single_action_space = spaces.Discrete(self.actions.count)
@@ -78,8 +79,7 @@ class ForagerVectorEnv(VectorEnv):
         terminated = np.zeros(self.num_envs, dtype=bool)
         # Worlds move together, so finished ones take this step too, before they are replaced.
         rows = np.diff(self.worlds.offsets()).astype(bool)
-        paths, thrifts = self.actions.decode(np.where(fresh, 0, actions)[rows])
-        gained, alive = self.worlds.step(paths, thrifts)
+        gained, alive = self.worlds.step(*self.actions.decode(np.where(fresh, 0, actions)[rows]))
         rewards[rows], terminated[rows] = gained, ~alive
         for world in np.flatnonzero(fresh):
             self._found(world)

@@ -52,34 +52,37 @@ class Worlds(_native.Batch):
 
 @dataclass(frozen=True)
 class Actions:
-    """Numbers one agent's possible decisions: `path + paths * thrift level`.
+    """Numbers one agent's possible decisions: `path + paths * (thrift + thrifts * markup)`.
 
-    `thrifts` lists the weights of money to choose from; 0 is the market's own. Without `moves`,
-    agents walk by the built-in rule and choose only a thrift.
+    `thrifts` lists the weights of money to choose from; 0 is the market's own. `markups` lists what
+    to demand on sales beyond the least acceptable price, in basis points of it. Without `moves`,
+    agents walk by the built-in rule and choose only their terms of trade.
     """
 
     paths: int
     thrifts: tuple[int, ...] = (0,)
+    markups: tuple[int, ...] = (0,)
     moves: bool = True
 
     @property
     def count(self) -> int:
         """Number of decisions."""
-        return (self.paths if self.moves else 1) * len(self.thrifts)
+        return (self.paths if self.moves else 1) * len(self.thrifts) * len(self.markups)
 
-    def decode(self, actions: NDArray[np.integer]) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
-        """Split decisions into the paths and thrifts that `Worlds.step` takes."""
+    def decode(self, actions: NDArray[np.integer]) -> tuple[NDArray[np.int64], ...]:
+        """Split decisions into the paths, thrifts, and markups that `Worlds.step` takes."""
         actions = np.asarray(actions, dtype=np.int64)
         if actions.size and not (actions.min() >= 0 and actions.max() < self.count):
             message = f"actions must be in 0..{self.count}"
             raise ValueError(message)
-        thrifts = np.asarray(self.thrifts, dtype=np.int64)
-        if not self.moves:
-            return np.full_like(actions, -1), thrifts[actions]
-        return actions % self.paths, thrifts[actions // self.paths]
+        paths = np.full_like(actions, -1)
+        if self.moves:
+            actions, paths = np.divmod(actions, self.paths)
+        markups, thrifts = np.divmod(actions, len(self.thrifts))
+        return paths, np.array(self.thrifts)[thrifts], np.array(self.markups)[markups]
 
     def mask(self, paths: NDArray[np.bool_]) -> NDArray[np.int8]:
         """Mark the decisions whose path is open."""
         if not self.moves:
             return np.ones((len(paths), self.count), dtype=np.int8)
-        return np.tile(paths, (1, len(self.thrifts))).astype(np.int8)
+        return np.tile(paths, (1, self.count // self.paths)).astype(np.int8)

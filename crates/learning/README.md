@@ -20,7 +20,8 @@ deaths remove them. Nothing here knows Python or a training framework.
 An agent sees along four rays up to its own vision, and nothing else of the
 map. It knows its own lifespan, which is an assumption.
 
-**Actions.** A path (see `Action`), a weight of money, both, or neither. The
+**Actions.** A path, a weight of money, and a markup on sales (see `Action`), or any
+part of these. The
 mask marks the open paths. A closed path means staying home, so a policy that
 ignores the mask is still legal; the engine itself refuses such an action.
 

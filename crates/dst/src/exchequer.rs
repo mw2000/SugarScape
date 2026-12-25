@@ -21,8 +21,8 @@ impl Oracle {
         let mut asks = BTreeMap::new();
         for agent in self.agents.values() {
             let precedence = (engine.draw(Purpose::Auction, agent.id), agent.id);
-            let thrift = self.actions.get(&agent.id).and_then(|action| action.thrift);
-            let thrift = thrift.unwrap_or(market.thrift);
+            let action = self.actions.get(&agent.id).copied().unwrap_or_default();
+            let thrift = action.thrift.unwrap_or(market.thrift);
             let pays = |price: u64| price + Self::percent(price, rate);
             let wants = |price: u64| {
                 let cost = pays(price);
@@ -43,7 +43,14 @@ impl Oracle {
                     value > price * scale
                 }
             };
-            let ask = Self::last(everything, refuses) + 1;
+            let least = Self::last(everything, refuses) + 1;
+            // The first price that leaves the markup on top of the least acceptable one.
+            let is_low = |price: u64| {
+                (price.saturating_sub(least)) * 10_000
+                    < least * u64::from(action.markup.unwrap_or(0))
+                    || price < least
+            };
+            let ask = Self::last(everything, is_low) + 1;
             if ask <= everything {
                 // The highest draw is served first among the cheapest.
                 let (draw, id) = precedence;

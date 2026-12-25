@@ -41,6 +41,7 @@ class SocietyEnv(ParallelEnv):
         *,
         ticks: int = 200,
         thrifts: Sequence[int] = (0,),
+        markups: Sequence[int] = (0,),
         moves: bool = True,
         **options: Any,
     ) -> None:
@@ -48,7 +49,7 @@ class SocietyEnv(ParallelEnv):
         self.ticks = ticks
         self.render_mode = None
         self.worlds = Worlds(config, [0], **options)
-        self.actions = Actions(self.worlds.paths, tuple(thrifts), moves)
+        self.actions = Actions(self.worlds.paths, tuple(thrifts), tuple(markups), moves)
         count = self.actions.count
         self._observation_space = spaces.Dict(
             {

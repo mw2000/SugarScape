@@ -60,7 +60,10 @@ def contracts() -> None:
         # Unbounded observations and rewards are intended.
         warnings.filterwarnings("ignore", message=".*(infinity|Casting|render).*")
         check_env(ForagerEnv(ECONOMY, thrifts=(0, 1, 16)), skip_render_check=True)
-        check_env(ForagerEnv(ECONOMY, moves=False, thrifts=(0, 9)), skip_render_check=True)
+        check_env(
+            ForagerEnv(ECONOMY, moves=False, thrifts=(0, 9), markups=(0, 5_000)),
+            skip_render_check=True,
+        )
         planner = PlannerEnv(ECONOMY, choices=CHOICES, objectives=WEIGHTS, periods=6)
         check_env(planner, skip_render_check=True)
         for world in (FORAGING, ECONOMY):
@@ -70,7 +73,7 @@ def contracts() -> None:
 
 def society() -> None:
     """Follow births and deaths, and match the batch interface underneath."""
-    env = SocietyEnv(ECONOMY, ticks=100, thrifts=(0, 2, 8))
+    env = SocietyEnv(ECONOMY, ticks=100, thrifts=(0, 2, 8), markups=(0, 10_000))
     observations, _ = env.reset(seed=3)
     twin = Worlds(ECONOMY, [0])
     twin.load(0, env.worlds.snapshot(0))
@@ -80,8 +83,12 @@ def society() -> None:
         acting = list(env.agents)
         masks = np.array([observations[agent]["action_mask"] for agent in acting])
         chosen = np.array([random.choice(np.flatnonzero(mask)) for mask in masks])
-        paths, thrifts = env.actions.decode(chosen)
-        rewards, alive = twin.step(paths, thrifts)
+        terms = env.actions.decode(chosen)
+        number = terms[0] + env.actions.paths * (
+            np.searchsorted((0, 2, 8), terms[1]) + 3 * np.searchsorted((0, 10_000), terms[2])
+        )
+        np.testing.assert_array_equal(number, chosen)
+        rewards, alive = twin.step(*terms)
         observations, gained, ended, _, _ = env.step(dict(zip(acting, chosen, strict=True)))
         assert env.worlds.fingerprint(0) == twin.fingerprint(0)
         assert [gained[agent] for agent in acting] == rewards.tolist()
@@ -197,6 +204,8 @@ def refusals() -> None:
     refuses(worlds.step, stay - 2)
     refuses(worlds.step, stay, stay + 1)
     refuses(worlds.step, stay, stay[1:])
+    refuses(worlds.step, stay, stay, stay + 1)
+    refuses(Worlds(ECONOMY, [1]).step, np.zeros(60, int), None, np.full(60, 2**21))
     refuses(worlds.load, 0, b"SGRS")
     refuses(worlds.load, 0, Worlds(ECONOMY, [1]).snapshot(0))
     refuses(worlds.reset, 1, 1)

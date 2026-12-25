@@ -9,11 +9,34 @@ pub struct Action {
     pub path: Option<u32>,
     /// Weight of money in this tick's auctions. The rule takes the market's.
     pub thrift: Option<u32>,
+    /// What to demand on a sale beyond the least acceptable price, in basis points of it. The rule
+    /// demands nothing more. A seller whose income is taxed has a reason to.
+    pub markup: Option<u32>,
 }
 
 impl Action {
     /// The path of an agent that stays.
     pub const HOME: u32 = 0;
+    /// Highest markup, about a hundredfold: enough to stop selling.
+    pub const MARKUP_MAX: u32 = 1 << 20;
+
+    /// Check what does not depend on where the agent stands.
+    ///
+    /// # Errors
+    ///
+    /// Refuses terms of trade outside the limits, or in a world without a market.
+    pub fn check_terms(self, config: &Config) -> Result<(), Error> {
+        if config.market.is_none() && (self.thrift.is_some() || self.markup.is_some()) {
+            return Err(Error::Step("terms of trade need a market"));
+        }
+        if self.thrift.is_some_and(|thrift| !(1..=Config::CAPACITY_MAX).contains(&thrift)) {
+            return Err(Error::Step("thrift out of range"));
+        }
+        if self.markup.is_some_and(|markup| markup > Self::MARKUP_MAX) {
+            return Err(Error::Step("markup out of range"));
+        }
+        Ok(())
+    }
 }
 
 impl Simulation {
@@ -43,12 +66,7 @@ impl Simulation {
             if action.path.is_some_and(|path| self.destination(agent, path).is_none()) {
                 return Err(Error::Step("an agent cannot go there"));
             }
-            if action.thrift.is_some() && self.config.market.is_none() {
-                return Err(Error::Step("thrift needs a market"));
-            }
-            if action.thrift.is_some_and(|thrift| !(1..=Config::CAPACITY_MAX).contains(&thrift)) {
-                return Err(Error::Step("thrift out of range"));
-            }
+            action.check_terms(&self.config)?;
         }
         Ok(())
     }

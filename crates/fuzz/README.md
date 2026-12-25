@@ -4,7 +4,7 @@ Seeded mutation fuzzing of every untrusted input, on stable Rust. Each case
 attacks four targets:
 
 - configurations with settings at arithmetic boundaries,
-- agents' actions with paths and thrifts at the boundaries,
+- agents' actions with paths and terms of trade at the boundaries,
 - snapshots with flipped, boundary-valued, missing, or extra bytes, most of
   them resealed with a valid checksum so the damage reaches the state checks,
 - experiment files with spliced and corrupted text.

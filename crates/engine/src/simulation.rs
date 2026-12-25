@@ -32,10 +32,10 @@ pub struct Simulation {
     pub(crate) bids: Vec<(u64, u32)>,
     /// Lowest price and slot of every seller, best first, during an auction.
     pub(crate) asks: Vec<(u64, u32)>,
-    /// Weight of money chosen by each agent that chose one this tick, sorted by identity.
-    pub(crate) wishes: Vec<(u32, u32)>,
-    /// Per agent slot: the weight of money during the auctions.
-    pub(crate) thrifts: Vec<u32>,
+    /// This tick's actions with their agents, sorted by identity.
+    pub(crate) wishes: Vec<(u32, Action)>,
+    /// Per agent slot: weight of money and markup during the auctions.
+    pub(crate) terms: Vec<[u32; 2]>,
     /// Money the government holds.
     pub(crate) treasury: u64,
     /// Estates of this tick's dead, sorted by identity.
@@ -112,7 +112,7 @@ impl Simulation {
             bids: Vec::new(),
             asks: Vec::new(),
             wishes: Vec::new(),
-            thrifts: Vec::new(),
+            terms: Vec::new(),
             treasury,
             estates: Vec::new(),
             order: Vec::new(),
@@ -208,9 +208,8 @@ impl Simulation {
             return Err(Error::Step("identities are exhausted"));
         }
         self.check_actions(actions)?;
-        let wishes = self.agents.iter().zip(actions);
         self.wishes.clear();
-        self.wishes.extend(wishes.filter_map(|(agent, action)| Some((agent.id, action.thrift?))));
+        self.wishes.extend(self.agents.iter().map(|agent| agent.id).zip(actions.iter().copied()));
         let next = self.tick + 1;
         let mut flows = Flows::default();
         self.renew(shock, &mut flows);

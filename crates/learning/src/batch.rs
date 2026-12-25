@@ -160,7 +160,7 @@ impl Batch {
     ///
     /// # Errors
     ///
-    /// Refuses a wrong number of actions and a thrift that is out of range, before any world
+    /// Refuses a wrong number of actions and terms of trade out of range, before any world
     /// moves. Fails after some have moved only if a world can never step again.
     #[instrument(level = "debug", skip_all, fields(worlds = self.worlds.len(), rows = actions.len()))]
     pub fn step(&mut self, actions: &[Action]) -> Result<Outcome, Error> {
@@ -168,11 +168,7 @@ impl Batch {
         if offsets.last() != Some(&actions.len()) {
             return Err(Error::Step("give one action per row"));
         }
-        for thrift in actions.iter().filter_map(|action| action.thrift) {
-            if self.config.market.is_none() || !(1..=Config::CAPACITY_MAX).contains(&thrift) {
-                return Err(Error::Step("thrift needs a market and must be within its limits"));
-            }
-        }
+        actions.iter().try_for_each(|action| action.check_terms(&self.config))?;
         let (layout, reward, focus) = (self.layout, self.reward, self.focus);
         let parts = self.each(|index, world| {
             let actions = &actions[offsets[index]..offsets[index + 1]];

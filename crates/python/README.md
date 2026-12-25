@@ -31,14 +31,14 @@ for _ in range(100):
 `config` takes the keys of `[world]` in an experiment file. Rows are in order
 of world, then identity; `offsets()` and `identities()` say whose they are.
 The [learning crate](../learning/README.md) defines the columns, path numbers,
-rewards, and social objectives. `blocks`, `reach`, `reward`, and `thrifts` choose
-among them. `state()` of a `SocietyEnv` is the planner's view, for centralized
+rewards, and social objectives. `blocks`, `reach`, `reward`, `thrifts`, and
+`markups` choose among them. `state()` of a `SocietyEnv` is the planner's view, for centralized
 training.
 
 Things to know:
 
 - A closed path means staying home. `action_mask` marks the open ones.
-- Environments number a decision as `path + paths * thrift level`; `Actions` converts.
+- Environments number a decision as `path + paths * terms of trade`; `Actions` converts.
 - `possible_agents` exists only in worlds without births. Wrappers that need it
   cannot handle a growing population; use `Worlds` for that.
 - Vector environments reset on the step after an episode ends.

@@ -65,11 +65,12 @@ impl Rollout {
                 }
                 let path = random.below(4 * layout.reach + 6);
                 let thrift = config.market.map(|_| random.within(1, 40));
+                let markup = config.market.map(|_| random.within(0, 20_000));
                 let is_open = open.get(path as usize) == Some(&true);
                 let decides = random.below(4) > 0;
-                actions.push(Action { path: decides.then_some(path), thrift });
+                actions.push(Action { path: decides.then_some(path), thrift, markup });
                 let path = decides.then_some(if is_open { path } else { Action::HOME });
-                lawful[*world].insert(agent.id, Action { path, thrift });
+                lawful[*world].insert(agent.id, Action { path, thrift, markup });
             }
             if let Some(action) = actions.first().copied() {
                 let before = batch.simulation(0).fingerprint();

@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use tracing::instrument;
 
 use crate::draws::Purpose;
-use crate::{Agent, Auction, Flows, Government, Market, Simulation};
+use crate::{Action, Agent, Auction, Flows, Government, Market, Simulation};
 
 /// A limit price and the slot of the agent who offered it.
 type Order = (u64, u32);
@@ -13,10 +13,11 @@ impl Simulation {
     #[instrument(level = "trace", skip_all)]
     pub(crate) fn exchange(&mut self, market: Market, flows: &mut Flows) {
         self.rank(Purpose::Auction);
-        self.thrifts.clear();
-        self.thrifts.extend(self.agents.iter().map(|agent| {
+        self.terms.clear();
+        self.terms.extend(self.agents.iter().map(|agent| {
             let wish = self.wishes.binary_search_by_key(&agent.id, |wish| wish.0);
-            wish.map_or(market.thrift, |index| self.wishes[index].1)
+            let action = wish.map_or(Action::default(), |index| self.wishes[index].1);
+            [action.thrift.unwrap_or(market.thrift), action.markup.unwrap_or(0)]
         }));
         let tax = self.config.government.as_ref().map_or(0, |government| government.sales_tax);
         for _ in 0..market.rounds {
@@ -32,16 +33,17 @@ impl Simulation {
 
     /// Match the highest bids with the lowest asks. Equal prices go to the higher draw.
     fn auction(&mut self, market: Market, tax: u32, good: usize, flows: &mut Flows) {
-        let Self { agents, order, bids, asks, thrifts, .. } = self;
+        let Self { agents, order, bids, asks, terms, .. } = self;
         bids.clear();
         asks.clear();
         for &(_, slot) in order.iter() {
-            let (agent, thrift) = (&agents[slot as usize], thrifts[slot as usize]);
+            let (agent, [thrift, markup]) = (&agents[slot as usize], terms[slot as usize]);
             let bid = Self::before_tax(Self::outlay(agent, good, thrift), tax);
             if bid > 0 {
                 bids.push((bid, slot));
             }
-            asks.extend(Self::ask(agent, good, thrift).map(|ask| (ask, slot)));
+            let ask = Self::ask(agent, good, thrift);
+            asks.extend(ask.map(|ask| (Self::marked_up(ask, markup), slot)));
         }
         // Stable sorts keep the order of the draws.
         bids.sort_by_key(|&(price, _)| Reverse(price));
@@ -104,6 +106,13 @@ impl Simulation {
         }
         let least = (margin > 0).then(|| (need * u128::from(agent.cash)).div_ceil(margin))?;
         Some(u64::try_from(least).expect("a stock of money times a metabolism"))
+    }
+
+    /// A price raised by a share of itself, rounded up in the seller's favor.
+    fn marked_up(ask: u64, markup: u32) -> u64 {
+        let whole = u128::from(Government::WHOLE);
+        let price = (u128::from(ask) * (whole + u128::from(markup))).div_ceil(whole);
+        u64::try_from(price).expect("about a hundred times a stock of money times a metabolism")
     }
 
     /// Highest price that with its tax stays within an outlay.

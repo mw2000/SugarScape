@@ -84,10 +84,16 @@ impl Scenario {
             let choice = random.below(u32::try_from(open.len()).expect("few paths")) as usize;
             let path = open[choice];
             let own_path = random.below(4) < autonomy;
-            let own_thrift = simulation.config().market.is_some() && random.below(4) < autonomy;
+            let trades = simulation.config().market.is_some();
+            let own_thrift = trades && random.below(4) < autonomy;
+            let own_markup = trades && random.below(4) < autonomy;
             actions.push(Action {
                 path: own_path.then_some(path),
                 thrift: own_thrift.then(|| random.within(1, 40)),
+                markup: own_markup.then(|| match random.below(8) {
+                    0 => Action::MARKUP_MAX,
+                    _ => random.within(0, 20_000),
+                }),
             });
         }
         actions
@@ -146,7 +152,12 @@ impl Scenario {
         } else if !oracle.paths(&agent).get(&path).is_some_and(|&(_, is_free)| is_free) {
             actions[slot].path = Some(path);
         } else {
-            actions[slot].thrift = Some(u32::from(simulation.config().market.is_none()));
+            let trades = simulation.config().market.is_some();
+            if random.below(2) == 0 {
+                actions[slot].thrift = Some(u32::from(!trades));
+            } else {
+                actions[slot].markup = Some(if trades { Action::MARKUP_MAX + 1 } else { 0 });
+            }
         }
         assert!(simulation.act(0, &actions).is_err(), "an impossible action passed");
         assert_eq!(simulation.snapshot(), before, "a refused action changed the state");

@@ -121,29 +121,26 @@ impl PyBatch {
         Ok((columns, mask.into_pyarray(py).reshape([rows, self.paths()])?))
     }
 
-    /// Advance one tick. A path of -1 and a thrift of 0 leave that decision to the built-in rule.
-    #[pyo3(signature = (paths, thrifts=None))]
+    /// Advance one tick. A path of -1, a thrift of 0, and a markup of 0 are the built-in rule's.
+    #[pyo3(signature = (paths, thrifts=None, markups=None))]
     fn step<'py>(
         &mut self,
         py: Python<'py>,
         paths: &Bound<'py, PyArray1<i64>>,
         thrifts: Option<&Bound<'py, PyArray1<i64>>>,
+        markups: Option<&Bound<'py, PyArray1<i64>>>,
     ) -> PyResult<Brought<'py>> {
         let paths = paths.readonly();
         let mut actions = Vec::with_capacity(paths.len()?);
         for &path in paths.as_array() {
             let path = if path == -1 { None } else { Some(u32::try_from(path).map_err(refuse)?) };
-            actions.push(Action { path, thrift: None });
+            actions.push(Action { path, ..Action::default() });
         }
         if let Some(thrifts) = thrifts {
-            let thrifts = thrifts.readonly();
-            if thrifts.len()? != actions.len() {
-                return Err(refuse("give as many thrifts as paths"));
-            }
-            for (action, &thrift) in actions.iter_mut().zip(thrifts.as_array()) {
-                let thrift = u32::try_from(thrift).map_err(refuse)?;
-                action.thrift = (thrift > 0).then_some(thrift);
-            }
+            fill(&mut actions, thrifts, |action| &mut action.thrift)?;
+        }
+        if let Some(markups) = markups {
+            fill(&mut actions, markups, |action| &mut action.markup)?;
         }
         let outcome = py.detach(|| self.0.step(&actions)).map_err(refuse)?;
         Ok((outcome.rewards.into_pyarray(py), outcome.alive.into_pyarray(py)))
@@ -209,4 +206,21 @@ fn table<'py, const N: usize>(
     rows: &[[f64; N]],
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     rows.as_flattened().to_vec().into_pyarray(py).reshape([rows.len(), N])
+}
+
+/// Set one term of trade in every action. Zero leaves it open.
+fn fill(
+    actions: &mut [Action],
+    values: &Bound<'_, PyArray1<i64>>,
+    term: impl Fn(&mut Action) -> &mut Option<u32>,
+) -> PyResult<()> {
+    let values = values.readonly();
+    if values.len()? != actions.len() {
+        return Err(refuse("give one value per path"));
+    }
+    for (action, &value) in actions.iter_mut().zip(values.as_array()) {
+        let value = u32::try_from(value).map_err(refuse)?;
+        *term(action) = (value > 0).then_some(value);
+    }
+    Ok(())
 }
