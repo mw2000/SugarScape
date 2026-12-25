@@ -7,8 +7,9 @@ economies.
 Every table shows the state after the last tick, 200 unless stated: the control mean, and the mean
 paired difference with its 95% margin over seeds 1 to 30. Wealth statistics
 cover survivors only, so read them beside the population. The margins are not
-corrected for looking at several outcomes, and one horizon was examined. The
-expectations were written down after the runs and are not preregistered.
+corrected for looking at several outcomes, and one horizon was examined unless
+stated. The expectations were written down after the runs and are not
+preregistered.
 
 ## Inequality: `inequality.toml`
 
@@ -130,3 +131,85 @@ the control destroys estates, which is a loss of goods as well as a rule about
 who gets them, and the design does not separate the two. Persistence rises only
 slightly. It is weak in both arms, changes sign during the first few hundred
 ticks, and is not adjusted for age, so this is thin evidence about mobility.
+
+## Basic income: `ubi.toml`
+
+**Question.** What changes when a basic income is funded by a larger income
+tax?
+
+**Expectation.** Cash and goods spread more equally, and output falls little,
+because agents do not choose how much to work.
+
+**Design.** The world of the inheritance study with two goods, 100,000 units of
+money per founder, no barter, and an auction. Every 10 ticks the treasury pays
+out all it has, equally per head; the arms differ in the flat tax on auction
+revenue. The control has no tax but still pays out the cash of agents who die
+without children. 500 ticks.
+
+| Arm | Survivors | Gini, goods | Gini, cash | Extinct |
+| --- | ---: | ---: | ---: | ---: |
+| untaxed | 1,291.1 | 0.316 | 0.307 | 0 of 30 |
+| 10% | -8.5 ± 18.9 | +0.016 ± 0.017 | +0.019 ± 0.016 | 0 of 30 |
+| 25% | +12.2 ± 20.3 | +0.013 ± 0.010 | +0.024 ± 0.010 | 0 of 30 |
+| 50% | -90.7 ± 95.0 | +0.039 ± 0.019 | +0.055 ± 0.017 | 1 of 30 |
+
+**Result.** The tax makes cash less equal, against the expectation, although
+all of it is paid back equally. Goods do not become more equal either. The
+population at tick 500 shows no clear change, and neither do harvests or
+welfare. The extinct seed is missing from the Gini rows of the last arm.
+
+The likely reason is who earns at auction. In the control at tick 499, the
+fifth of agents with the least cash took 66% of the revenue of the last nine
+ticks, and the fifth with the most took 11%. The old hold cash (rank
+correlation with age 0.81) and buy; the young arrive without any and sell. A
+tax on revenue therefore falls mostly on the cash-poor. This is consistent with
+the result but does not prove it: no arm taxes the same amount from someone
+else.
+
+Two other facts limit the reading. Estates without heirs supply most of the
+money: 2.1 million units per payment in every arm after tick 250, against 0.3,
+0.8 and 1.5 million from the tax. And the end hides a bottleneck. When the
+founders die, around tick 100, the untaxed population is down to 121; there the
+tax costs 6 ± 12, 27 ± 11 and 65 ± 12 agents. Survivors regrow to what the land
+carries, unless they die out first.
+
+## Funding: `funding.toml`
+
+**Question.** Does it matter how the same promised basic income is paid for?
+
+**Expectation.** Taxing cash equalizes it, taxing sales shrinks the market, and
+creating money raises prices.
+
+**Design.** As above, but every treasury promises 2,000 units per head every 10
+ticks. The control has only heirless estates and falls 13% short after tick
+250. The others add an income tax of 10%; brackets of 25% above 5,000 and 50%
+above 10,000; a sales tax of 10%; a wealth tax of 1% per period; or new money
+for whatever is missing. Rates were chosen on seeds 101 to 106 to cover nearly
+all of the promise and leave little in the treasury at tick 500.
+
+Survivors, cash Gini and harvest are read at tick 500. The sugar price and
+sugar sold per tick are means over ticks 251 to 500.
+
+| Arm | Survivors | Gini, cash | Harvest | Sugar price | Sugar sold |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| estates | 1,302.5 | 0.307 | 2,777 | 497 | 311 |
+| income | -14.2 ± 20.6 | +0.006 ± 0.011 | -19 ± 24 | -28 ± 12 | -2 ± 5 |
+| progressive | -16.5 ± 18.2 | +0.009 ± 0.009 | -24 ± 20 | -44 ± 17 | -4 ± 5 |
+| sales | -25.1 ± 15.6 | +0.004 ± 0.009 | -40 ± 21 | -38 ± 13 | -33 ± 4 |
+| wealth | -13.0 ± 18.1 | -0.011 ± 0.010 | -15 ± 22 | -31 ± 16 | -2 ± 5 |
+| issuance | -12.5 ± 17.7 | -0.002 ± 0.004 | -11 ± 20 | +31 ± 9 | -1 ± 2 |
+
+**Result.** The source matters less than expected. The sales tax is the only
+one that clearly reduces trade, by 11%, and it also costs some output and
+survivors. The wealth tax lowers the cash Gini slightly. Issuance adds 15% to
+the stock of money and 6% to the price of sugar. The other differences in
+survivors and inequality are within or near their margins. With 25 comparisons
+in the table, one or two would leave them by chance.
+
+The lower prices of the taxed arms do not show an effect of the taxes
+themselves. The balance is met only at the end: over ticks 251 to 500 the
+treasury held 6% of all money in the control and 10% to 18% in the taxed arms,
+and in every arm but sales the price moved about in step with the money left in
+hands. A tax that matched the promise every period could differ. Agents cannot
+react to a tax by working less, hiding income, or saving differently, which is
+where real funding sources differ most.

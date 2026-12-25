@@ -9,4 +9,4 @@
 6. Reconcile firms, payroll, capital, credit and defaults before running automation and collective governance experiments.
 7. Compare layouts, sparse worlds, parallel and accelerator implementations against scalar histories. Require measured improvements with identical outcomes, including across worker counts.
 
-Gates 0–3 are implemented. Gate 3 leaves out credit between relatives and markets beyond neighbors. Later gates are research work, not supported model options. Gate 7 has a scalar baseline: choosing a cell dominates the tick, so it is the first target; agent records tripled in size with gate 3, so their layout is the second.
+Gates 0–4 are implemented. Gate 3 leaves out credit between relatives. Gate 4 leaves out public borrowing, public goods, several jurisdictions, and policies defined outside the engine; its only cost of trading is the sales tax. Later gates are research work, not supported model options. Gate 7 has a scalar baseline: choosing a cell dominates the tick of a default world and the auctions dominate one with a market, so those are the first targets.
