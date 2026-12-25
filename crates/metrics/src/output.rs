@@ -18,16 +18,31 @@ enum Column {
 }
 
 /// Every column of the file, in order.
-const COLUMNS: [(&str, Column); 18] = [
+const COLUMNS: [(&str, Column); 35] = [
     ("tick", Column::Count(|row| row.tick.into())),
     ("population", Column::Count(|row| row.population.into())),
-    ("available", Column::Count(|row| row.available)),
-    ("harvested", Column::Count(|row| row.harvested)),
-    ("consumed", Column::Count(|row| row.consumed)),
-    ("expired", Column::Count(|row| row.expired)),
-    ("regenerated", Column::Count(|row| row.regenerated)),
-    ("destroyed", Column::Count(|row| row.destroyed)),
+    ("descendants", Column::Count(|row| row.descendants.into())),
+    ("births", Column::Count(|row| row.births.into())),
     ("deaths", Column::Count(|row| row.deaths.into())),
+    ("deals", Column::Count(|row| row.deals)),
+    ("sugar_available", Column::Count(|row| row.available[0])),
+    ("spice_available", Column::Count(|row| row.available[1])),
+    ("sugar_harvested", Column::Count(|row| row.harvested[0])),
+    ("spice_harvested", Column::Count(|row| row.harvested[1])),
+    ("sugar_consumed", Column::Count(|row| row.consumed[0])),
+    ("spice_consumed", Column::Count(|row| row.consumed[1])),
+    ("sugar_expired", Column::Count(|row| row.expired[0])),
+    ("spice_expired", Column::Count(|row| row.expired[1])),
+    ("sugar_regenerated", Column::Count(|row| row.regenerated[0])),
+    ("spice_regenerated", Column::Count(|row| row.regenerated[1])),
+    ("sugar_destroyed", Column::Count(|row| row.destroyed[0])),
+    ("spice_destroyed", Column::Count(|row| row.destroyed[1])),
+    ("sugar_inherited", Column::Count(|row| row.inherited[0])),
+    ("spice_inherited", Column::Count(|row| row.inherited[1])),
+    ("sugar_traded", Column::Count(|row| row.traded[0])),
+    ("spice_traded", Column::Count(|row| row.traded[1])),
+    ("sugar_endowed", Column::Count(|row| row.endowed[0])),
+    ("spice_endowed", Column::Count(|row| row.endowed[1])),
     ("death_rate", Column::Real(|row| row.death_rate)),
     ("mean_wealth", Column::Real(|row| row.mean_wealth)),
     ("median_wealth", Column::Real(|row| row.median_wealth)),
@@ -37,6 +52,8 @@ const COLUMNS: [(&str, Column); 18] = [
     ("theil", Column::Real(|row| row.theil)),
     ("bottom_half_share", Column::Real(|row| row.bottom_half_share)),
     ("poverty_rate", Column::Real(|row| row.poverty_rate)),
+    ("welfare", Column::Real(|row| row.welfare)),
+    ("persistence", Column::Real(|row| row.persistence)),
 ];
 
 impl Metrics {

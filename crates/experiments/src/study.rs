@@ -147,10 +147,8 @@ impl<'a> Study<'a> {
         while simulation.tick() < end {
             let shock = shocks.iter().find(|shock| shock.tick == simulation.tick());
             let flows = simulation.step(shock.map_or(0, |shock| shock.amount))?;
-            let wealth = simulation.agents().iter().map(|agent| agent.wealth);
-            let available = simulation.sugar().iter().map(|&sugar| u64::from(sugar)).sum();
             let tick = simulation.tick();
-            history.rows.push(Metrics::measure(tick, wealth, available, &flows));
+            history.rows.push(Metrics::observe(simulation, &flows));
             if tick.is_multiple_of(checkpoint) || tick == end {
                 let fingerprint = simulation.fingerprint();
                 history.checkpoints.push(Checkpoint { tick, fingerprint });

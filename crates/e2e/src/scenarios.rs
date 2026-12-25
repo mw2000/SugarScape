@@ -4,9 +4,8 @@ use std::panic::catch_unwind;
 use std::process::ExitCode;
 
 use parquet::file::reader::{FileReader as _, SerializedFileReader};
-use parquet::record::RowAccessor as _;
 use serde_json::Value;
-use sugarscape_engine::{Flows, Simulation};
+use sugarscape_engine::{Agent, Flows, Origin, Simulation};
 use sugarscape_experiments::Manifest;
 use sugarscape_metrics::{Metrics, Paired};
 
@@ -28,6 +27,13 @@ checkpoint = 10
 width = 20
 height = 15
 agents = 60
+wealth = 8
+metabolism = [1, 2]
+spice = [1, 2]
+trade = 5
+lifespan = [10, 30]
+fertility = [2, 20]
+inheritance = true
 
 [[arms]]
 name = "control"
@@ -98,24 +104,50 @@ impl Scenarios {
         let rows: Vec<_> =
             reader.get_row_iter(None).expect("rows").map(|row| row.expect("a row")).collect();
         assert_eq!(rows.len(), 25);
+        let mut events = 0;
         for (tick, row) in (0_u32..).zip(&rows) {
             let shock = match tick {
                 12 => 4,
                 13 => 2,
                 _ => 0,
             };
-            let Flows { harvested, consumed, expired, regenerated, destroyed, deaths } =
-                simulation.step(shock).expect("a valid shock");
-            let land: u64 = simulation.sugar().iter().map(|&sugar| u64::from(sugar)).sum();
-            let population = simulation.agents().len() as u64;
-            let counts = [u64::from(tick) + 1, population, land, harvested, consumed, expired];
-            let counts = counts.into_iter().chain([regenerated, destroyed, deaths.into()]);
-            for (column, count) in counts.enumerate() {
-                assert_eq!(row.get_ulong(column).expect("a count"), count, "column {column}");
+            let flows = simulation.step(shock).expect("a valid shock");
+            let read = |name: &str| {
+                let (_, field) =
+                    row.get_column_iter().find(|(column, _)| *column == name).expect("a column");
+                field.to_string().parse::<f64>().expect("a number")
+            };
+            let count = |value: u64| f64::from(u32::try_from(value).expect("a small world"));
+            assert!((read("tick") - f64::from(tick + 1)).abs() < 0.5);
+            assert!((read("population") - count(simulation.agents().len() as u64)).abs() < 0.5);
+            assert!((read("births") - f64::from(flows.births)).abs() < 0.5);
+            assert!((read("deaths") - f64::from(flows.deaths)).abs() < 0.5);
+            assert!((read("deals") - count(flows.deals)).abs() < 0.5);
+            let land = |good: usize| simulation.land()[good].iter().map(|&u| u64::from(u)).sum();
+            let baskets = [
+                ("available", [land(0), land(1)]),
+                ("harvested", flows.harvested),
+                ("consumed", flows.consumed),
+                ("expired", flows.expired),
+                ("regenerated", flows.regenerated),
+                ("destroyed", flows.destroyed),
+                ("inherited", flows.inherited),
+                ("traded", flows.traded),
+                ("endowed", flows.endowed),
+            ];
+            for (name, basket) in baskets {
+                for (good, units) in ["sugar", "spice"].into_iter().zip(basket) {
+                    let column = format!("{good}_{name}");
+                    assert!((read(&column) - count(units)).abs() < 0.5, "{column} at {tick}");
+                }
+            }
+            events += u64::from(flows.births) + flows.deals;
+            if tick == 24 {
+                assert_eq!(read("gini").to_bits(), run.last.gini.to_bits());
+                assert_eq!(read("persistence").to_bits(), run.last.persistence.to_bits());
             }
         }
-        let last = rows.last().expect("rows");
-        assert_eq!(last.get_double(14).expect("gini").to_bits(), run.last.gini.to_bits());
+        assert!(events > 100, "the design exercises trade and births");
 
         let snapshot = "results/study/shocked/9.snapshot";
         let bytes = fs::read(program.directory.join(snapshot)).expect("a snapshot");
@@ -235,8 +267,20 @@ impl Scenarios {
 
     fn statistics_match_hand_calculations() {
         let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
-        let measure =
-            |wealth: &[u64]| Metrics::measure(1, wealth.iter().copied(), 0, &Flows::default());
+        let person = |sugar: u64| Agent {
+            id: 0,
+            position: 0,
+            vision: 1,
+            metabolism: [1, 0],
+            born: 0,
+            lifespan: 9,
+            wealth: [sugar, 0],
+            origin: None,
+        };
+        let measure = |wealth: &[u64]| {
+            let agents: Vec<_> = wealth.iter().copied().map(person).collect();
+            Metrics::measure(1, &agents, [0; 2], &Flows::default())
+        };
 
         // Sorted 0 1 3 8: mean 3, median 2, pair differences 1+3+8+2+7+5 = 26 over 4 * 12.
         let row = measure(&[8, 0, 3, 1]);
@@ -258,6 +302,25 @@ impl Scenarios {
         close(measure(&[0, 0]).gini, 0.0);
         let empty = measure(&[]);
         assert_eq!((empty.population, empty.gini, empty.p90_wealth), (0, 0.0, 0.0));
+
+        // Welfare: one good counts as itself; 4 and 32 at needs 2 and 1 give (4^2 * 32)^(1/3) = 8.
+        close(measure(&[8, 0, 3, 1]).welfare, 3.0);
+        let trader = Agent { metabolism: [2, 1], wealth: [4, 32], ..person(0) };
+        let row = Metrics::measure(1, &[trader], [0; 2], &Flows::default());
+        close(row.welfare, 8.0);
+        close(row.mean_wealth, 36.0);
+
+        // Parents 1 2 3 4 against children 5 9 7 7, ranked 1 4 2.5 2.5: products of centered
+        // ranks sum to 2.25 - 0.75, squares to 5 and 4.5. The founder is not a descendant.
+        let heir = |(parents, own)| Agent {
+            origin: Some(Origin { parents: [0, 1], wealth: parents }),
+            ..person(own)
+        };
+        let mut family: Vec<_> = [(1, 5), (2, 9), (3, 7), (4, 7)].map(heir).into();
+        family.push(person(1_000));
+        let row = Metrics::measure(1, &family, [0; 2], &Flows::default());
+        assert_eq!(row.descendants, 4);
+        close(row.persistence, 1.5 / 22.5_f64.sqrt());
 
         // Differences 1 2 3: standard error 1 / sqrt 3, t(2) = 4.303.
         let paired = Paired::estimate(&[1.0, 2.0, 3.0]).expect("three pairs");

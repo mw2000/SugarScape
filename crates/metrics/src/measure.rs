@@ -1,25 +1,37 @@
 use serde::{Deserialize, Serialize};
-use sugarscape_engine::Flows;
+use sugarscape_engine::{Agent, Basket, Flows, Simulation};
 
 /// End-of-tick stocks, within-tick flows and survivor wealth statistics.
+///
+/// Baskets hold sugar, then spice. Wealth is the unpriced sum of both.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Metrics {
     /// Simulation tick.
     pub tick: u32,
     /// Number of survivors.
     pub population: u32,
-    /// Sugar remaining on the landscape.
-    pub available: u64,
-    /// Sugar transferred from landscape to agents.
-    pub harvested: u64,
-    /// Sugar metabolized by agents.
-    pub consumed: u64,
-    /// Sugar lost with departing agents.
-    pub expired: u64,
-    /// Sugar added to the landscape.
-    pub regenerated: u64,
-    /// Sugar removed from the landscape by the shock.
-    pub destroyed: u64,
+    /// Goods remaining on the landscape.
+    pub available: Basket,
+    /// Goods transferred from landscape to agents.
+    pub harvested: Basket,
+    /// Goods metabolized by agents.
+    pub consumed: Basket,
+    /// Goods lost with departing agents.
+    pub expired: Basket,
+    /// Goods added to the landscape.
+    pub regenerated: Basket,
+    /// Goods removed from the landscape by the shock.
+    pub destroyed: Basket,
+    /// Goods passed from the dead to their children.
+    pub inherited: Basket,
+    /// Goods exchanged between neighbors.
+    pub traded: Basket,
+    /// Goods given to newborns by their parents.
+    pub endowed: Basket,
+    /// Number of exchanges.
+    pub deals: u64,
+    /// Number of agents born this tick.
+    pub births: u32,
     /// Number of agents that died this tick.
     pub deaths: u32,
     /// Fraction of the starting population that died.
@@ -40,18 +52,27 @@ pub struct Metrics {
     pub bottom_half_share: f64,
     /// Fraction of survivors with less than half the median holding.
     pub poverty_rate: f64,
+    /// Mean Cobb-Douglas welfare, in units of a balanced basket.
+    pub welfare: f64,
+    /// Survivors who were born to parents rather than founded.
+    pub descendants: u32,
+    /// Rank correlation of descendants' wealth with their parents' wealth at their birth.
+    pub persistence: f64,
 }
 
 impl Metrics {
+    /// Measure a world and the flows of the tick that led to it.
+    #[must_use]
+    pub fn observe(simulation: &Simulation, flows: &Flows) -> Self {
+        let sum = |land: &Vec<u32>| land.iter().map(|&units| u64::from(units)).sum();
+        let available = simulation.land().each_ref().map(sum);
+        Self::measure(simulation.tick(), simulation.agents(), available, flows)
+    }
+
     /// Measure one tick without modifying the simulation or writing to disk.
     #[must_use]
-    pub fn measure(
-        tick: u32,
-        wealth: impl Iterator<Item = u64>,
-        available: u64,
-        flows: &Flows,
-    ) -> Self {
-        let mut values: Vec<_> = wealth.collect();
+    pub fn measure(tick: u32, agents: &[Agent], available: Basket, flows: &Flows) -> Self {
+        let mut values: Vec<u64> = agents.iter().map(holdings).collect();
         let population = u32::try_from(values.len()).expect("survivor count fits u32");
         values.sort_unstable();
 
@@ -64,6 +85,10 @@ impl Metrics {
             total += u128::from(value);
         }
 
+        let families: Vec<_> = agents
+            .iter()
+            .filter_map(|agent| Some((agent.origin?.wealth, holdings(agent))))
+            .collect();
         let n = f64::from(population);
         let mean_wealth = approximate(total) / n.max(1.0);
         let mut theil = 0.0;
@@ -93,8 +118,13 @@ impl Metrics {
             expired: flows.expired,
             regenerated: flows.regenerated,
             destroyed: flows.destroyed,
+            inherited: flows.inherited,
+            traded: flows.traded,
+            endowed: flows.endowed,
+            deals: flows.deals,
+            births: flows.births,
             deaths: flows.deaths,
-            death_rate: deaths / (n + deaths).max(1.0),
+            death_rate: deaths / (n + deaths - f64::from(flows.births)).max(1.0),
             mean_wealth,
             median_wealth: approximate(twice_median) / 2.0,
             p10_wealth: decile(&values, 1),
@@ -103,8 +133,45 @@ impl Metrics {
             theil: (theil / n.max(1.0)).max(0.0),
             bottom_half_share: approximate(twice_lower) / approximate((2 * total).max(1)),
             poverty_rate: f64::from(u32::try_from(poor).expect("subset of survivors")) / n.max(1.0),
+            welfare: agents.iter().map(welfare).sum::<f64>() / n.max(1.0),
+            descendants: u32::try_from(families.len()).expect("subset of survivors"),
+            persistence: rank_correlation(&families),
         }
     }
+}
+
+fn holdings(agent: &Agent) -> u64 {
+    agent.wealth.iter().sum()
+}
+
+/// Geometric mean of the goods, weighted by metabolism. With one good it is the holding.
+fn welfare(agent: &Agent) -> f64 {
+    let [sugar, spice] = agent.wealth.map(|units| approximate(units.into()));
+    let [a, b] = agent.metabolism.map(f64::from);
+    if b > 0.0 { ((a * sugar.ln() + b * spice.ln()) / (a + b)).exp() } else { sugar }
+}
+
+/// Spearman's coefficient with tied values sharing their mean rank. Zero if either side is constant.
+fn rank_correlation(pairs: &[(u64, u64)]) -> f64 {
+    let left = centered_ranks(pairs.iter().map(|pair| pair.0));
+    let right = centered_ranks(pairs.iter().map(|pair| pair.1));
+    let product = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+    let scale = (product(&left, &left) * product(&right, &right)).sqrt();
+    if scale > 0.0 { product(&left, &right) / scale } else { 0.0 }
+}
+
+/// Twice each value's rank, measured from the middle: values below it minus values above it.
+fn centered_ranks(values: impl Iterator<Item = u64> + Clone) -> Vec<f64> {
+    let mut sorted: Vec<_> = values.clone().collect();
+    sorted.sort_unstable();
+    let count = |count: usize| f64::from(u32::try_from(count).expect("subset of survivors"));
+    values
+        .map(|value| {
+            let below = sorted.partition_point(|&other| other < value);
+            let above = sorted.len() - sorted.partition_point(|&other| other <= value);
+            count(below) - count(above)
+        })
+        .collect()
 }
 
 fn decile(values: &[u64], tenth: u64) -> f64 {

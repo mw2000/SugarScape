@@ -1,0 +1,17 @@
+# Does passing on estates concentrate wealth and tie children to their parents' fortunes?
+version = 1
+name = "inheritance"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+lifespan = [60, 100]
+fertility = [12, 50]
+
+[[arms]]
+name = "destroyed"
+
+[[arms]]
+name = "inherited"
+world = { inheritance = true }

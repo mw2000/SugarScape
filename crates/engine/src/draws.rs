@@ -1,11 +1,28 @@
 /// What a draw decides. Distinct purposes never share a value.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Purpose {
+pub enum Purpose {
+    /// A founder's cell.
     Placement = 1,
+    /// A founder's vision.
     Vision = 2,
+    /// A founder's sugar metabolism.
     Metabolism = 3,
+    /// Precedence when agents want the same cell.
     Priority = 4,
+    /// Order of the cells in scattered sugar.
     Terrain = 5,
+    /// A founder's lifespan.
+    Lifespan = 6,
+    /// A founder's spice metabolism.
+    Spice = 7,
+    /// Order of the cells in scattered spice.
+    SpiceTerrain = 8,
+    /// Precedence in barter.
+    Trade = 9,
+    /// Precedence in choosing a partner.
+    Mating = 10,
+    /// Which parent a newborn takes each trait from, one bit per trait.
+    Heredity = 11,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

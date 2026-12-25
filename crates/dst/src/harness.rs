@@ -44,6 +44,12 @@ impl Case {
         let cells = width * height;
         let capacity = random.within(1, 12);
         let (vision, metabolism) = (random.within(1, 4), random.within(1, 4));
+        let (lifespan, spice) = (random.within(1, 40), random.within(1, 4));
+        let has_spice = random.below(3) > 0;
+        let age = random.within(1, 12);
+        let fertility = (random.below(3) > 0).then(|| [age, age + random.below(30)]);
+        // Cheap children let small worlds span many generations.
+        let wealth = if random.below(2) == 0 { random.within(1, 4) } else { random.within(1, 30) };
         let config = Config {
             width,
             height,
@@ -54,10 +60,14 @@ impl Case {
             },
             capacity,
             regrowth: random.within(1, capacity),
-            lifespan: random.within(1, 48),
-            wealth: random.within(1, 30),
+            lifespan: [lifespan, lifespan + random.below(12)],
+            wealth,
             vision: [vision, vision + random.below(16)],
             metabolism: [metabolism, metabolism + random.below(5)],
+            spice: has_spice.then(|| [spice, spice + random.below(5)]),
+            trade: if has_spice { [0, 1, 3, 100][random.below(4) as usize] } else { 0 },
+            fertility,
+            inheritance: fertility.is_some() && random.below(3) > 0,
             torus: random.below(2) == 1,
             landscape: [Landscape::Peaks, Landscape::Scattered][random.below(2) as usize],
             seed,

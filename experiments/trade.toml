@@ -1,0 +1,16 @@
+# Does voluntary barter help agents who need two goods found in different places?
+version = 1
+name = "trade"
+ticks = 200
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+
+[[arms]]
+name = "autarky"
+
+[[arms]]
+name = "barter"
+world = { trade = 16 }

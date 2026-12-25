@@ -18,7 +18,8 @@ const USAGE: &str = "usage:
   sugarscape compare CONTROL_ARM_DIR TREATED_ARM_DIR        paired differences
   sugarscape replay ARM_DIR                                 rerun and verify fingerprints
   sugarscape inspect FILE.snapshot                          describe a saved state
-  sugarscape benchmark --agents N [--ticks N] [--phases]    time the engine
+  sugarscape benchmark --agents N [--ticks N] [--phases] [--full]
+                                                            time the engine, or every mechanism
 
 Traces go to stderr as JSON lines; RUST_LOG selects them (default info).";
 
@@ -100,10 +101,8 @@ impl Runner {
     fn inspect(file: &str) -> Result<String, Error> {
         let bytes = std::fs::read(file).map_err(|error| format!("{file}: {error}"))?;
         let simulation = Simulation::restore(&bytes)?;
-        let wealth = simulation.agents().iter().map(|agent| agent.wealth);
-        let available = simulation.sugar().iter().map(|&sugar| u64::from(sugar)).sum();
         // A state has no flows; report only the stocks.
-        let stocks = Metrics::measure(simulation.tick(), wealth, available, &Flows::default());
+        let stocks = Metrics::observe(&simulation, &Flows::default());
         Ok(serde_json::to_string_pretty(&json!({
             "fingerprint": simulation.fingerprint(),
             "tick": simulation.tick(),
@@ -112,16 +111,22 @@ impl Runner {
             "mean_wealth": stocks.mean_wealth,
             "median_wealth": stocks.median_wealth,
             "gini": stocks.gini,
+            "welfare": stocks.welfare,
+            "descendants": stocks.descendants,
             "config": simulation.config(),
         }))?)
     }
 
     fn benchmark(mut options: &[&str]) -> Result<String, Error> {
-        let mut benchmark = Benchmark { agents: 0, ticks: 100, phases: false };
+        let mut benchmark = Benchmark { agents: 0, ticks: 100, phases: false, full: false };
         while let [option, rest @ ..] = options {
             options = match (*option, rest) {
                 ("--phases", _) => {
                     benchmark.phases = true;
+                    rest
+                }
+                ("--full", _) => {
+                    benchmark.full = true;
                     rest
                 }
                 ("--agents", [value, rest @ ..]) => {

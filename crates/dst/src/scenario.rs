@@ -13,9 +13,11 @@ impl Scenario {
         let mut simulation = Simulation::new(config.clone()).expect("drawn within the limits");
         let mut oracle = Oracle::found(&simulation);
         let mut resumed = simulation.clone();
-        let resume_at = random.within(0, config.lifespan);
+        // Long enough to bury every founder, and for several generations where there are any.
+        let ticks = config.lifespan[1] * if config.fertility.is_some() { 3 } else { 1 };
+        let resume_at = random.within(0, ticks);
 
-        for tick in 0..=config.lifespan {
+        for tick in 0..=ticks {
             if tick == resume_at {
                 let snapshot = simulation.snapshot();
                 resumed = Simulation::restore(&snapshot).expect("a snapshot restores");
@@ -28,9 +30,7 @@ impl Scenario {
             };
             case.shocks.push(shock);
 
-            let priorities =
-                (0..config.agents).map(|id| simulation.priority(id)).collect::<Vec<_>>();
-            let expected = oracle.step(shock, &priorities);
+            let expected = oracle.step(shock, &simulation);
             let flows = simulation.step(shock).expect("the shock is within capacity");
             assert_eq!(flows, expected, "flows at tick {tick}");
             oracle.compare(&simulation);
@@ -38,7 +38,9 @@ impl Scenario {
             assert_eq!(resumed.fingerprint(), simulation.fingerprint(), "resumed state at {tick}");
         }
 
-        assert!(simulation.agents().is_empty(), "someone outlived the lifespan");
+        if config.fertility.is_none() {
+            assert!(simulation.agents().is_empty(), "someone outlived the lifespan");
+        }
         let before = simulation.snapshot();
         assert!(simulation.step(config.capacity + 1).is_err(), "an impossible shock passed");
         assert_eq!(simulation.snapshot(), before, "a refused step changed the state");

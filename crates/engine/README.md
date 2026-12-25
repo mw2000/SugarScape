@@ -6,9 +6,10 @@ a canonical continuation, and `restore` validates and resumes one. The order
 of operations is part of the model; see `ARCHITECTURE.md`.
 
 The engine reads no clock, disk, environment, or ambient randomness. It emits
-tracing spans but installs no subscriber: `step`,
-`snapshot`, `fingerprint`, and `restore` at debug, and the phases
-`renew`, `propose`, `settle`, and `audit` at trace.
+tracing spans but installs no subscriber: `step`, `snapshot`, `fingerprint`,
+and `restore` at debug, and the phases `renew`, `propose`, `settle`,
+`bequeath`, `trade`, `breed`, and `audit` at trace.
 
-Every tick recounts all sugar and panics if it does not reconcile with the
-recorded flows. Limits on `Config` keep that arithmetic inside `u64`.
+Every tick recounts both goods, on land and in hands, and panics if they do not
+reconcile with the recorded flows. Limits on `Config` keep that arithmetic
+inside `u64`; a world refuses to step past `Config::TICKS_MAX`.

@@ -4,17 +4,19 @@ use sugarscape_metrics::{Metrics, Paired};
 
 use crate::{Error, Manifest};
 
-/// An outcome, and whether it exists when everyone is dead.
-type Outcome = (&'static str, fn(&Metrics) -> f64, bool);
+/// An outcome, and whether a final state has it.
+type Outcome = (&'static str, fn(&Metrics) -> f64, fn(&Metrics) -> bool);
 
-const OUTCOMES: [Outcome; 7] = [
-    ("population", |row| row.population.into(), true),
-    ("gini", |row| row.gini, false),
-    ("theil", |row| row.theil, false),
-    ("mean_wealth", |row| row.mean_wealth, false),
-    ("median_wealth", |row| row.median_wealth, false),
-    ("bottom_half", |row| row.bottom_half_share, false),
-    ("poverty_rate", |row| row.poverty_rate, false),
+const OUTCOMES: [Outcome; 9] = [
+    ("population", |row| row.population.into(), |_| true),
+    ("gini", |row| row.gini, |row| row.population > 0),
+    ("theil", |row| row.theil, |row| row.population > 0),
+    ("mean_wealth", |row| row.mean_wealth, |row| row.population > 0),
+    ("median_wealth", |row| row.median_wealth, |row| row.population > 0),
+    ("bottom_half", |row| row.bottom_half_share, |row| row.population > 0),
+    ("poverty_rate", |row| row.poverty_rate, |row| row.population > 0),
+    ("welfare", |row| row.welfare, |row| row.population > 0),
+    ("persistence", |row| row.persistence, |row| row.descendants > 1),
 ];
 
 struct Line {
@@ -45,10 +47,10 @@ impl Comparison {
         let pairs: Vec<_> =
             control.runs.iter().zip(&treated.runs).map(|(a, b)| (&a.last, &b.last)).collect();
         let mut lines = Vec::with_capacity(OUTCOMES.len());
-        for (outcome, read, defined_when_extinct) in OUTCOMES {
+        for (outcome, read, exists) in OUTCOMES {
             let values: Vec<_> = pairs
                 .iter()
-                .filter(|(a, b)| defined_when_extinct || (a.population > 0 && b.population > 0))
+                .filter(|(a, b)| exists(a) && exists(b))
                 .map(|(a, b)| (read(a), read(b)))
                 .collect();
             let differences: Vec<f64> = values.iter().map(|(a, b)| b - a).collect();

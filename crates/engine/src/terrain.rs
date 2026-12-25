@@ -5,14 +5,24 @@ use crate::{Config, Landscape};
 pub(crate) struct Terrain;
 
 impl Terrain {
-    /// Capacity of every cell, in row-major order.
-    pub(crate) fn capacities(config: &Config) -> Vec<u32> {
+    /// Capacity of every cell for sugar, then spice, in row-major order. Absent spice is empty.
+    pub(crate) fn capacities(config: &Config) -> [Vec<u32>; 2] {
+        // Each good peaks in opposite corners, in tenths of the world's sides.
+        let sugar = Self::good(config, [[3, 7], [7, 3]], Purpose::Terrain);
+        let spice = config
+            .spice
+            .map(|_| Self::good(config, [[3, 3], [7, 7]], Purpose::SpiceTerrain))
+            .unwrap_or_default();
+        [sugar, spice]
+    }
+
+    fn good(config: &Config, peaks: [[u128; 2]; 2], purpose: Purpose) -> Vec<u32> {
         let mut capacities: Vec<u32> = (0..config.height)
-            .flat_map(|y| (0..config.width).map(move |x| Self::terrace(config, x, y)))
+            .flat_map(|y| (0..config.width).map(move |x| Self::terrace(config, peaks, x, y)))
             .collect();
         if config.landscape == Landscape::Scattered {
             let cells = config.cells();
-            Self::shuffle(&mut capacities, cells, Purpose::Terrain, Draws(config.seed));
+            Self::shuffle(&mut capacities, cells, purpose, Draws(config.seed));
         }
         capacities
     }
@@ -35,10 +45,10 @@ impl Terrain {
     }
 
     /// Capacity falls linearly to zero at two fifths of the world's side from the nearest peak.
-    fn terrace(config: &Config, x: u32, y: u32) -> u32 {
+    fn terrace(config: &Config, peaks: [[u128; 2]; 2], x: u32, y: u32) -> u32 {
         let (width, height) = (u128::from(config.width), u128::from(config.height));
         let capacity = u128::from(config.capacity);
-        let nearest = [[3, 7], [7, 3]]
+        let nearest = peaks
             .map(|[px, py]| {
                 let dx = u128::from(x).abs_diff(px * width / 10) * height;
                 let dy = u128::from(y).abs_diff(py * height / 10) * width;

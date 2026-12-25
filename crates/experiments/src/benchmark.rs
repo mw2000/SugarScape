@@ -13,6 +13,8 @@ pub(crate) struct Benchmark {
     pub(crate) ticks: u32,
     /// Break time down by phase. The instrumentation slows the run.
     pub(crate) phases: bool,
+    /// Add spice, trade, births, and inheritance to the default world.
+    pub(crate) full: bool,
 }
 
 impl Benchmark {
@@ -22,7 +24,15 @@ impl Benchmark {
     pub(crate) fn run(&self) -> Result<Value, Error> {
         let cells = self.agents.checked_mul(Self::CELLS_PER_AGENT).ok_or("too many agents")?;
         let side = cells.isqrt() + u32::from(cells.isqrt().pow(2) < cells);
-        let config = Config { width: side, height: side, agents: self.agents, ..Config::default() };
+        let mut config =
+            Config { width: side, height: side, agents: self.agents, ..Config::default() };
+        if self.full {
+            config.spice = Some(config.metabolism);
+            config.trade = 16;
+            config.lifespan = [60, 100];
+            config.fertility = Some([12, 50]);
+            config.inheritance = true;
+        }
         let phases = self.phases.then(Telemetry::phases);
 
         let started = Instant::now();
