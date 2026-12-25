@@ -1,0 +1,17 @@
+# Does clustering the same land into peaks change the distribution of wealth?
+version = 1
+name = "geography"
+ticks = 200
+seed = 1
+replications = 30
+
+[world]
+vision = [4, 4]
+metabolism = [2, 2]
+
+[[arms]]
+name = "scattered"
+world = { landscape = "scattered" }
+
+[[arms]]
+name = "peaks"

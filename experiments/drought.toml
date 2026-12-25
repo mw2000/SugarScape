@@ -1,0 +1,25 @@
+# What do ten bad years do to an economy that has already settled?
+version = 1
+name = "drought"
+ticks = 200
+seed = 1
+replications = 30
+branch = 100
+
+[[arms]]
+name = "undisturbed"
+
+[[arms]]
+name = "drought"
+shocks = [
+    { tick = 100, amount = 4 },
+    { tick = 101, amount = 4 },
+    { tick = 102, amount = 4 },
+    { tick = 103, amount = 4 },
+    { tick = 104, amount = 4 },
+    { tick = 105, amount = 4 },
+    { tick = 106, amount = 4 },
+    { tick = 107, amount = 4 },
+    { tick = 108, amount = 4 },
+    { tick = 109, amount = 4 },
+]

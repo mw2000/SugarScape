@@ -1,0 +1,21 @@
+#![doc = include_str!("../README.md")]
+
+mod benchmark;
+
+mod command;
+pub use command::Runner;
+
+mod comparison;
+
+mod experiment;
+pub use experiment::{Arm, Experiment, Shock};
+
+mod manifest;
+pub use manifest::{Checkpoint, Manifest, Run};
+
+mod study;
+
+mod telemetry;
+
+/// Failures at the IO boundary, reported to a person.
+pub type Error = Box<dyn std::error::Error + Send + Sync>;

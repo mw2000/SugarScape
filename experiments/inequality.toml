@@ -1,0 +1,25 @@
+# Does inequality emerge from equal endowments, and which trait adds to it?
+version = 1
+name = "inequality"
+ticks = 200
+seed = 1
+replications = 30
+
+[world]
+vision = [4, 4]
+metabolism = [2, 2]
+
+[[arms]]
+name = "homogeneous"
+
+[[arms]]
+name = "vision"
+world = { vision = [1, 7] }
+
+[[arms]]
+name = "metabolism"
+world = { metabolism = [1, 3] }
+
+[[arms]]
+name = "both"
+world = { vision = [1, 7], metabolism = [1, 3] }

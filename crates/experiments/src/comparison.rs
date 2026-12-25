@@ -1,0 +1,95 @@
+use std::fmt;
+
+use sugarscape_metrics::{Metrics, Paired};
+
+use crate::{Error, Manifest};
+
+/// An outcome, and whether it exists when everyone is dead.
+type Outcome = (&'static str, fn(&Metrics) -> f64, bool);
+
+const OUTCOMES: [Outcome; 7] = [
+    ("population", |row| row.population.into(), true),
+    ("gini", |row| row.gini, false),
+    ("theil", |row| row.theil, false),
+    ("mean_wealth", |row| row.mean_wealth, false),
+    ("median_wealth", |row| row.median_wealth, false),
+    ("bottom_half", |row| row.bottom_half_share, false),
+    ("poverty_rate", |row| row.poverty_rate, false),
+];
+
+struct Line {
+    outcome: &'static str,
+    control: f64,
+    treated: f64,
+    difference: Paired,
+}
+
+/// Final-tick outcomes of two arms, matched by seed.
+pub(crate) struct Comparison {
+    title: String,
+    seeds: usize,
+    extinct: [usize; 2],
+    lines: Vec<Line>,
+}
+
+impl Comparison {
+    pub(crate) fn between(control: &Manifest, treated: &Manifest) -> Result<Self, Error> {
+        if control.ticks != treated.ticks {
+            return Err("the arms ran for different numbers of ticks".into());
+        }
+        let seeds =
+            |manifest: &Manifest| manifest.runs.iter().map(|run| run.seed).collect::<Vec<_>>();
+        if seeds(control) != seeds(treated) {
+            return Err("the arms ran on different seeds, so no pairs exist".into());
+        }
+        let pairs: Vec<_> =
+            control.runs.iter().zip(&treated.runs).map(|(a, b)| (&a.last, &b.last)).collect();
+        let mut lines = Vec::with_capacity(OUTCOMES.len());
+        for (outcome, read, defined_when_extinct) in OUTCOMES {
+            let values: Vec<_> = pairs
+                .iter()
+                .filter(|(a, b)| defined_when_extinct || (a.population > 0 && b.population > 0))
+                .map(|(a, b)| (read(a), read(b)))
+                .collect();
+            let differences: Vec<f64> = values.iter().map(|(a, b)| b - a).collect();
+            if let Some(difference) = Paired::estimate(&differences) {
+                let mean = |sum: f64| sum / f64::from(difference.pairs);
+                lines.push(Line {
+                    outcome,
+                    control: mean(values.iter().map(|(a, _)| a).sum()),
+                    treated: mean(values.iter().map(|(_, b)| b).sum()),
+                    difference,
+                });
+            }
+        }
+        let extinct = [control, treated]
+            .map(|arm| arm.runs.iter().filter(|run| run.last.population == 0).count());
+        let title = format!("{} against {}", treated.arm, control.arm);
+        Ok(Self { title, seeds: pairs.len(), extinct, lines })
+    }
+}
+
+impl fmt::Display for Comparison {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [control, treated] = self.extinct;
+        writeln!(
+            f,
+            "{}: {} paired seeds, extinct {treated} and {control}",
+            self.title, self.seeds
+        )?;
+        writeln!(
+            f,
+            "  {:<14}{:>12}{:>12}{:>13}{:>12}{:>7}",
+            "outcome", "control", "treated", "difference", "95% margin", "pairs"
+        )?;
+        for line in &self.lines {
+            let Paired { pairs, mean, margin } = line.difference;
+            writeln!(
+                f,
+                "  {:<14}{:>12.4}{:>12.4}{mean:>+13.4}{margin:>12.4}{pairs:>7}",
+                line.outcome, line.control, line.treated
+            )?;
+        }
+        Ok(())
+    }
+}

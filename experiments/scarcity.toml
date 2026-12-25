@@ -1,0 +1,10 @@
+# How do crowding and regrowth interact? Run with `sugarscape sweep`.
+version = 1
+name = "scarcity"
+ticks = 200
+seed = 1
+replications = 10
+
+[sweep]
+agents = [200, 400, 800]
+regrowth = [1, 2]

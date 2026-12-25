@@ -1,0 +1,143 @@
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use serde_json::json;
+use sugarscape_engine::{Flows, Simulation};
+use sugarscape_metrics::Metrics;
+
+use crate::benchmark::Benchmark;
+use crate::comparison::Comparison;
+use crate::study::Study;
+use crate::telemetry::Telemetry;
+use crate::{Error, Experiment, Manifest};
+
+const USAGE: &str = "usage:
+  sugarscape run EXPERIMENT.toml [--out DIR] [--jobs N]     run its [[arms]]
+  sugarscape sweep EXPERIMENT.toml [--out DIR] [--jobs N]   run every [sweep] combination
+  sugarscape compare CONTROL_ARM_DIR TREATED_ARM_DIR        paired differences
+  sugarscape replay ARM_DIR                                 rerun and verify fingerprints
+  sugarscape inspect FILE.snapshot                          describe a saved state
+  sugarscape benchmark --agents N [--ticks N] [--phases]    time the engine
+
+Traces go to stderr as JSON lines; RUST_LOG selects them (default info).";
+
+/// The command line.
+pub struct Runner;
+
+impl Runner {
+    /// Run the process's arguments: 0 on success, 1 on failure, 2 on misuse.
+    pub fn launch() -> ExitCode {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let result = match args.as_slice() {
+            ["run", file, options @ ..] => Self::study(file, options, false),
+            ["sweep", file, options @ ..] => Self::study(file, options, true),
+            ["compare", control, treated] => Self::compare(control, treated),
+            ["replay", directory] => Self::replay(directory),
+            ["inspect", file] => Self::inspect(file),
+            ["benchmark", options @ ..] => Self::benchmark(options),
+            _ => {
+                let _ = writeln!(std::io::stderr(), "{USAGE}");
+                return ExitCode::from(2);
+            }
+        };
+        let printed =
+            result.and_then(|text| Ok(writeln!(std::io::stdout(), "{}", text.trim_end())?));
+        match printed {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                let _ = writeln!(std::io::stderr(), "error: {error}");
+                ExitCode::FAILURE
+            }
+        }
+    }
+
+    fn study(file: &str, mut options: &[&str], sweep: bool) -> Result<String, Error> {
+        let mut parent = PathBuf::from("results");
+        let mut workers = std::thread::available_parallelism()?.get();
+        while let [option, value, rest @ ..] = options {
+            match *option {
+                "--out" => parent = value.into(),
+                "--jobs" => workers = value.parse()?,
+                _ => return Err(format!("unknown option {option}").into()),
+            }
+            options = rest;
+        }
+        if let [option, ..] = options {
+            return Err(format!("{option} needs a value").into());
+        }
+        let source = std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+        let experiment = Experiment::parse(&source).map_err(|error| format!("{file}: {error}"))?;
+        if source.parse::<toml::Table>()?.contains_key("sweep") != sweep {
+            let command = if sweep { "run" } else { "sweep" };
+            return Err(format!("{file}: use `sugarscape {command}` for this experiment").into());
+        }
+
+        Telemetry::log();
+        let directory = Study::execute(&experiment, &source, &parent, workers)?;
+        let mut report = vec![format!("{}\n", directory.display())];
+        let control = Manifest::load(&directory.join(&experiment.arms[0].name))?;
+        for arm in &experiment.arms[1..] {
+            let treated = Manifest::load(&directory.join(&arm.name))?;
+            report.push(Comparison::between(&control, &treated)?.to_string());
+        }
+        Ok(report.join("\n"))
+    }
+
+    fn compare(control: &str, treated: &str) -> Result<String, Error> {
+        let (control, treated) = (Path::new(control), Path::new(treated));
+        Ok(Comparison::between(&Manifest::load(control)?, &Manifest::load(treated)?)?.to_string())
+    }
+
+    fn replay(directory: &str) -> Result<String, Error> {
+        let manifest = Manifest::load(Path::new(directory))?;
+        Telemetry::log();
+        manifest.replay()?;
+        Ok(format!("{} runs of {} ticks reproduced", manifest.runs.len(), manifest.ticks))
+    }
+
+    fn inspect(file: &str) -> Result<String, Error> {
+        let bytes = std::fs::read(file).map_err(|error| format!("{file}: {error}"))?;
+        let simulation = Simulation::restore(&bytes)?;
+        let wealth = simulation.agents().iter().map(|agent| agent.wealth);
+        let available = simulation.sugar().iter().map(|&sugar| u64::from(sugar)).sum();
+        // A state has no flows; report only the stocks.
+        let stocks = Metrics::measure(simulation.tick(), wealth, available, &Flows::default());
+        Ok(serde_json::to_string_pretty(&json!({
+            "fingerprint": simulation.fingerprint(),
+            "tick": simulation.tick(),
+            "population": stocks.population,
+            "available": stocks.available,
+            "mean_wealth": stocks.mean_wealth,
+            "median_wealth": stocks.median_wealth,
+            "gini": stocks.gini,
+            "config": simulation.config(),
+        }))?)
+    }
+
+    fn benchmark(mut options: &[&str]) -> Result<String, Error> {
+        let mut benchmark = Benchmark { agents: 0, ticks: 100, phases: false };
+        while let [option, rest @ ..] = options {
+            options = match (*option, rest) {
+                ("--phases", _) => {
+                    benchmark.phases = true;
+                    rest
+                }
+                ("--agents", [value, rest @ ..]) => {
+                    benchmark.agents = value.parse()?;
+                    rest
+                }
+                ("--ticks", [value, rest @ ..]) => {
+                    benchmark.ticks = value.parse()?;
+                    rest
+                }
+                _ => return Err(format!("unknown or incomplete option {option}").into()),
+            };
+        }
+        if benchmark.agents == 0 || benchmark.ticks == 0 {
+            return Err("give positive --agents and --ticks".into());
+        }
+        Ok(serde_json::to_string_pretty(&benchmark.run()?)?)
+    }
+}
