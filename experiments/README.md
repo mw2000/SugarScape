@@ -4,7 +4,7 @@ These results describe an artificial society with the rules in
 [`ARCHITECTURE.md`](../ARCHITECTURE.md). They are not evidence about real
 economies.
 
-Every table shows the state after tick 200: the control mean, and the mean
+Every table shows the state after the last tick, 200 unless stated: the control mean, and the mean
 paired difference with its 95% margin over seeds 1 to 30. Wealth statistics
 cover survivors only, so read them beside the population. The margins are not
 corrected for looking at several outcomes, and one horizon was examined. The
@@ -80,3 +80,53 @@ dead are no longer counted.
 A sweep of population by regrowth over seeds 1 to 10, as an example of
 `sugarscape sweep`. The arm that repeats the base configuration differs from it
 by exactly zero, which checks the pairing.
+
+## Trade: `trade.toml`
+
+**Question.** Does voluntary barter help agents who need two goods that grow in
+different places?
+
+**Expectation.** More agents survive, and the average survivor is better off.
+
+**Design.** 400 agents each need sugar and spice, both drawn from 1 to 4 a
+tick; the goods peak in opposite corners. In one arm nobody trades. In the
+other, neighbors barter up to 16 times a tick. Both sides gain from every deal
+by construction, so the question is what happens to the whole. Welfare is the
+metabolism-weighted geometric mean of an agent's two stocks.
+
+| Arm | Survivors | Gini | Mean wealth | Mean welfare |
+| --- | ---: | ---: | ---: | ---: |
+| autarky | 88.6 | 0.314 | 268.0 | 132.1 |
+| barter | +15.0 ± 1.5 | +0.049 ± 0.009 | -33.1 ± 4.4 | -11.8 ± 2.3 |
+
+**Result.** Barter raises survival by 17%. The average survivor holds less and
+has lower welfare, against the expectation, and wealth is less equal. That fits
+trade keeping alive poorer agents who would otherwise have left the sample and
+who now share the harvest, but this design does not test it.
+Over a whole run, 0.91 to 1.22 units of spice changed hands per unit of sugar,
+depending on the seed, with a mean of 1.05. A rate near one is what two goods
+with mirrored maps and equal needs should give.
+
+## Inheritance: `inheritance.toml`
+
+**Question.** Does passing on estates concentrate wealth and tie children to
+their parents' fortunes?
+
+**Expectation.** Both.
+
+**Design.** One good, lifespans of 60 to 100, children between ages 12 and 50,
+500 ticks. In one arm estates are destroyed; in the other living children share
+them. Persistence is the rank correlation between an agent's wealth and what
+its parents held at its birth.
+
+| Arm | Survivors | Gini | Mean wealth | Persistence |
+| --- | ---: | ---: | ---: | ---: |
+| destroyed | 1,076.4 | 0.150 | 15.5 | 0.03 |
+| inherited | +382.0 ± 11.8 | +0.192 ± 0.019 | +5.5 ± 0.9 | +0.06 ± 0.02 |
+
+**Result.** Inheritance more than doubles the Gini while median wealth stays
+the same, so the difference is at the top. It also feeds a larger population:
+the control destroys estates, which is a loss of goods as well as a rule about
+who gets them, and the design does not separate the two. Persistence rises only
+slightly. It is weak in both arms, changes sign during the first few hundred
+ticks, and is not adjusted for age, so this is thin evidence about mobility.
