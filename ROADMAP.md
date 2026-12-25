@@ -9,4 +9,4 @@
 6. Reconcile firms, payroll, capital, credit and defaults before running automation and collective governance experiments.
 7. Compare layouts, sparse worlds, parallel and accelerator implementations against scalar histories. Require measured improvements with identical outcomes, including across worker counts.
 
-The first release boundary is gates 0–2. Later gates are research work, not supported model options.
+Gates 0–2 are implemented. Later gates are research work, not supported model options. Gate 7 has a scalar baseline: choosing a cell dominates the tick, so it is the first target.
