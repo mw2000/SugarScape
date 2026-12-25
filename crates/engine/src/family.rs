@@ -4,20 +4,21 @@ use tracing::instrument;
 
 use crate::draws::Purpose;
 use crate::simulation::VACANT;
-use crate::{Agent, Basket, Flows, Origin, Simulation};
+use crate::{Agent, Basket, Flows, Government, Money, Origin, Simulation};
 
 /// What a dead agent leaves until its heirs are paid.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Estate {
     id: u32,
     wealth: Basket,
+    cash: u64,
     heirs: u32,
     paid: u32,
 }
 
 impl Estate {
     pub(crate) fn of(agent: &Agent) -> Self {
-        Self { id: agent.id, wealth: agent.wealth, heirs: 0, paid: 0 }
+        Self { id: agent.id, wealth: agent.wealth, cash: agent.cash, heirs: 0, paid: 0 }
     }
 
     /// The estate each parent of an agent left this tick, if any.
@@ -30,32 +31,54 @@ impl Estate {
     }
 }
 
+impl Money {
+    /// Cash without an heir falls to the treasury, or is lost where there is none.
+    pub(crate) fn abandon(&mut self, cash: u64, has_treasury: bool) {
+        if has_treasury {
+            self.escheated += cash;
+        } else {
+            self.lost += cash;
+        }
+    }
+}
+
 impl Simulation {
-    /// Split estates equally among living children. Leftover units go to the eldest, one each.
+    /// Tax cash that has heirs, then split estates equally among living children. Leftover units
+    /// go to the eldest, one each.
     #[instrument(level = "trace", skip_all)]
     pub(crate) fn bequeath(&mut self, flows: &mut Flows) {
-        let Self { agents, estates, .. } = self;
+        let Self { config, agents, estates, .. } = self;
+        let rate = config.government.as_ref().map_or(0, |government| government.estate_tax);
         for agent in agents.iter() {
             for index in Estate::left_to(agent, estates).into_iter().flatten() {
                 estates[index].heirs += 1;
             }
         }
+        for estate in estates.iter_mut().filter(|estate| estate.heirs > 0) {
+            let tax = Government::share(estate.cash, rate);
+            estate.cash -= tax;
+            flows.money.estate_tax += tax;
+        }
         for agent in agents.iter_mut() {
             for index in Estate::left_to(agent, estates).into_iter().flatten() {
-                let Estate { wealth, heirs, paid, .. } = &mut estates[index];
+                let Estate { wealth, cash, heirs, paid, .. } = &mut estates[index];
                 let heirs = u64::from(*heirs);
+                let part = |whole: u64| whole / heirs + u64::from(u64::from(*paid) < whole % heirs);
                 for good in 0..2 {
-                    let leftover = u64::from(u64::from(*paid) < wealth[good] % heirs);
-                    let share = wealth[good] / heirs + leftover;
+                    let share = part(wealth[good]);
                     agent.wealth[good] += share;
                     flows.inherited[good] += share;
                 }
+                let share = part(*cash);
+                agent.cash += share;
+                flows.money.inherited += share;
                 *paid += 1;
             }
         }
         for estate in estates.drain(..) {
             assert_eq!(estate.paid, estate.heirs, "every heir is paid once");
             if estate.heirs == 0 {
+                flows.money.abandon(estate.cash, config.government.is_some());
                 for good in 0..2 {
                     flows.expired[good] += estate.wealth[good];
                 }
@@ -125,6 +148,8 @@ impl Simulation {
             born: next,
             lifespan: inherit(3).lifespan,
             wealth: [0; 2],
+            cash: 0,
+            income: 0,
             origin: Some(Origin {
                 parents: parents.map(|parent| parent.id),
                 wealth: parents.iter().flat_map(|parent| parent.wealth).sum(),

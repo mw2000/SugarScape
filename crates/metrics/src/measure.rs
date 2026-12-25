@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use sugarscape_engine::{Agent, Basket, Flows, Simulation};
+use sugarscape_engine::{Agent, Basket, Flows, Money, Simulation};
 
 /// End-of-tick stocks, within-tick flows and survivor wealth statistics.
 ///
@@ -28,7 +28,31 @@ pub struct Metrics {
     pub traded: Basket,
     /// Goods given to newborns by their parents.
     pub endowed: Basket,
-    /// Number of exchanges.
+    /// Goods sold at auction.
+    pub sold: Basket,
+    /// Money paid to the sellers of each good.
+    pub revenue: Basket,
+    /// Money the government holds.
+    pub treasury: u64,
+    /// Buyers to the treasury.
+    pub sales_tax: u64,
+    /// Sellers to the treasury.
+    pub income_tax: u64,
+    /// Holders of cash to the treasury.
+    pub wealth_tax: u64,
+    /// Heirs to the treasury.
+    pub estate_tax: u64,
+    /// Money of the heirless to the treasury.
+    pub escheated: u64,
+    /// The treasury to agents.
+    pub transferred: u64,
+    /// Money created for the treasury.
+    pub issued: u64,
+    /// Income tax forgiven for lack of cash.
+    pub uncollected: u64,
+    /// Transfers promised but not funded.
+    pub shortfall: u64,
+    /// Number of barter exchanges.
     pub deals: u64,
     /// Number of agents born this tick.
     pub births: u32,
@@ -54,6 +78,14 @@ pub struct Metrics {
     pub poverty_rate: f64,
     /// Mean Cobb-Douglas welfare, in units of a balanced basket.
     pub welfare: f64,
+    /// Arithmetic mean of survivors' money.
+    pub mean_cash: f64,
+    /// Population Gini coefficient of money.
+    pub cash_gini: f64,
+    /// Mean money paid per unit of sugar sold. Zero when none was.
+    pub sugar_price: f64,
+    /// Mean money paid per unit of spice sold. Zero when none was.
+    pub spice_price: f64,
     /// Survivors who were born to parents rather than founded.
     pub descendants: u32,
     /// Rank correlation of descendants' wealth with their parents' wealth at their birth.
@@ -66,24 +98,47 @@ impl Metrics {
     pub fn observe(simulation: &Simulation, flows: &Flows) -> Self {
         let sum = |land: &Vec<u32>| land.iter().map(|&units| u64::from(units)).sum();
         let available = simulation.land().each_ref().map(sum);
-        Self::measure(simulation.tick(), simulation.agents(), available, flows)
+        Self::measure(
+            simulation.tick(),
+            simulation.agents(),
+            available,
+            simulation.treasury(),
+            flows,
+        )
     }
 
     /// Measure one tick without modifying the simulation or writing to disk.
     #[must_use]
-    pub fn measure(tick: u32, agents: &[Agent], available: Basket, flows: &Flows) -> Self {
+    pub fn measure(
+        tick: u32,
+        agents: &[Agent],
+        available: Basket,
+        treasury: u64,
+        flows: &Flows,
+    ) -> Self {
         let mut values: Vec<u64> = agents.iter().map(holdings).collect();
         let population = u32::try_from(values.len()).expect("survivor count fits u32");
         values.sort_unstable();
 
-        // Each new holding contributes its difference with every earlier holding.
-        // With < 2^32 agents and < 2^64 sugar each, even n * total fits u128.
-        let mut total = 0_u128;
-        let mut differences = 0_u128;
-        for (i, &value) in values.iter().enumerate() {
-            differences += i as u128 * u128::from(value) - total;
-            total += u128::from(value);
-        }
+        let (total, gini) = concentration(&values);
+        let mut purses: Vec<u64> = agents.iter().map(|agent| agent.cash).collect();
+        purses.sort_unstable();
+        let (cash, cash_gini) = concentration(&purses);
+        let price = |good: usize| {
+            approximate(flows.revenue[good].into()) / approximate(flows.sold[good].max(1).into())
+        };
+        let Money {
+            sales_tax,
+            income_tax,
+            wealth_tax,
+            estate_tax,
+            escheated,
+            transferred,
+            issued,
+            uncollected,
+            shortfall,
+            ..
+        } = flows.money;
 
         let families: Vec<_> = agents
             .iter()
@@ -121,6 +176,18 @@ impl Metrics {
             inherited: flows.inherited,
             traded: flows.traded,
             endowed: flows.endowed,
+            sold: flows.sold,
+            revenue: flows.revenue,
+            treasury,
+            sales_tax,
+            income_tax,
+            wealth_tax,
+            estate_tax,
+            escheated,
+            transferred,
+            issued,
+            uncollected,
+            shortfall,
             deals: flows.deals,
             births: flows.births,
             deaths: flows.deaths,
@@ -129,15 +196,41 @@ impl Metrics {
             median_wealth: approximate(twice_median) / 2.0,
             p10_wealth: decile(&values, 1),
             p90_wealth: decile(&values, 9),
-            gini: approximate(differences) / approximate((u128::from(population) * total).max(1)),
+            gini,
             theil: (theil / n.max(1.0)).max(0.0),
             bottom_half_share: approximate(twice_lower) / approximate((2 * total).max(1)),
             poverty_rate: f64::from(u32::try_from(poor).expect("subset of survivors")) / n.max(1.0),
             welfare: agents.iter().map(welfare).sum::<f64>() / n.max(1.0),
+            mean_cash: approximate(cash) / n.max(1.0),
+            cash_gini,
+            sugar_price: price(0),
+            spice_price: price(1),
             descendants: u32::try_from(families.len()).expect("subset of survivors"),
             persistence: rank_correlation(&families),
         }
     }
+}
+
+impl Metrics {
+    /// Units of all goods gathered: total production.
+    #[must_use]
+    pub fn harvest(&self) -> f64 {
+        approximate(self.harvested.iter().map(|&units| u128::from(units)).sum())
+    }
+}
+
+/// Sum and Gini coefficient of sorted values.
+fn concentration(sorted: &[u64]) -> (u128, f64) {
+    // Each new value contributes its difference with every earlier one.
+    // With < 2^32 agents and < 2^64 units each, even n * total fits u128.
+    let mut total = 0_u128;
+    let mut differences = 0_u128;
+    for (i, &value) in sorted.iter().enumerate() {
+        differences += i as u128 * u128::from(value) - total;
+        total += u128::from(value);
+    }
+    let scale = (sorted.len() as u128 * total).max(1);
+    (total, approximate(differences) / approximate(scale))
 }
 
 fn holdings(agent: &Agent) -> u64 {

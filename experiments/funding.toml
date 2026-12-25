@@ -1,0 +1,40 @@
+# Does it matter how the same promised basic income is paid for? Every treasury also
+# receives estates without heirs, so the control relies on those alone. Rates were chosen on
+# seeds 101 to 106 to cover the promise without hoarding money.
+version = 1
+name = "funding"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+
+[[arms]]
+name = "estates"
+world = { government = { transfer = 2000 } }
+
+[[arms]]
+name = "income"
+world = { government = { transfer = 2000, income_tax = [[0, 1000]] } }
+
+[[arms]]
+name = "progressive"
+world = { government = { transfer = 2000, income_tax = [[5000, 2500], [10000, 5000]] } }
+
+[[arms]]
+name = "sales"
+world = { government = { transfer = 2000, sales_tax = 1000 } }
+
+[[arms]]
+name = "wealth"
+world = { government = { transfer = 2000, wealth_tax = 100 } }
+
+[[arms]]
+name = "issuance"
+world = { government = { transfer = 2000, mint = 16000000 } }

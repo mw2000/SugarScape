@@ -7,7 +7,7 @@ use crate::{Error, Manifest};
 /// An outcome, and whether a final state has it.
 type Outcome = (&'static str, fn(&Metrics) -> f64, fn(&Metrics) -> bool);
 
-const OUTCOMES: [Outcome; 9] = [
+const OUTCOMES: [Outcome; 12] = [
     ("population", |row| row.population.into(), |_| true),
     ("gini", |row| row.gini, |row| row.population > 0),
     ("theil", |row| row.theil, |row| row.population > 0),
@@ -16,6 +16,9 @@ const OUTCOMES: [Outcome; 9] = [
     ("bottom_half", |row| row.bottom_half_share, |row| row.population > 0),
     ("poverty_rate", |row| row.poverty_rate, |row| row.population > 0),
     ("welfare", |row| row.welfare, |row| row.population > 0),
+    ("harvest", |row| row.harvest(), |_| true),
+    ("mean_cash", |row| row.mean_cash, |row| row.mean_cash > 0.0),
+    ("cash_gini", |row| row.cash_gini, |row| row.mean_cash > 0.0),
     ("persistence", |row| row.persistence, |row| row.descendants > 1),
 ];
 

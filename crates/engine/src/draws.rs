@@ -23,6 +23,8 @@ pub enum Purpose {
     Mating = 10,
     /// Which parent a newborn takes each trait from, one bit per trait.
     Heredity = 11,
+    /// Precedence among equal prices.
+    Auction = 12,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

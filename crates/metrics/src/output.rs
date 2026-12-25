@@ -18,7 +18,7 @@ enum Column {
 }
 
 /// Every column of the file, in order.
-const COLUMNS: [(&str, Column); 35] = [
+const COLUMNS: [(&str, Column); 53] = [
     ("tick", Column::Count(|row| row.tick.into())),
     ("population", Column::Count(|row| row.population.into())),
     ("descendants", Column::Count(|row| row.descendants.into())),
@@ -43,6 +43,20 @@ const COLUMNS: [(&str, Column); 35] = [
     ("spice_traded", Column::Count(|row| row.traded[1])),
     ("sugar_endowed", Column::Count(|row| row.endowed[0])),
     ("spice_endowed", Column::Count(|row| row.endowed[1])),
+    ("sugar_sold", Column::Count(|row| row.sold[0])),
+    ("spice_sold", Column::Count(|row| row.sold[1])),
+    ("sugar_revenue", Column::Count(|row| row.revenue[0])),
+    ("spice_revenue", Column::Count(|row| row.revenue[1])),
+    ("treasury", Column::Count(|row| row.treasury)),
+    ("sales_tax", Column::Count(|row| row.sales_tax)),
+    ("income_tax", Column::Count(|row| row.income_tax)),
+    ("wealth_tax", Column::Count(|row| row.wealth_tax)),
+    ("estate_tax", Column::Count(|row| row.estate_tax)),
+    ("escheated", Column::Count(|row| row.escheated)),
+    ("transferred", Column::Count(|row| row.transferred)),
+    ("issued", Column::Count(|row| row.issued)),
+    ("uncollected", Column::Count(|row| row.uncollected)),
+    ("shortfall", Column::Count(|row| row.shortfall)),
     ("death_rate", Column::Real(|row| row.death_rate)),
     ("mean_wealth", Column::Real(|row| row.mean_wealth)),
     ("median_wealth", Column::Real(|row| row.median_wealth)),
@@ -53,6 +67,10 @@ const COLUMNS: [(&str, Column); 35] = [
     ("bottom_half_share", Column::Real(|row| row.bottom_half_share)),
     ("poverty_rate", Column::Real(|row| row.poverty_rate)),
     ("welfare", Column::Real(|row| row.welfare)),
+    ("mean_cash", Column::Real(|row| row.mean_cash)),
+    ("cash_gini", Column::Real(|row| row.cash_gini)),
+    ("sugar_price", Column::Real(|row| row.sugar_price)),
+    ("spice_price", Column::Real(|row| row.spice_price)),
     ("persistence", Column::Real(|row| row.persistence)),
 ];
 

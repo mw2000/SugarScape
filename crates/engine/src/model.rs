@@ -18,6 +18,10 @@ pub struct Agent {
     pub lifespan: u32,
     /// Goods held.
     pub wealth: Basket,
+    /// Money held.
+    pub cash: u64,
+    /// Sales revenue since the last assessment. Zero in a world without a government.
+    pub income: u64,
     /// Family the agent was born into. Founders have none.
     pub origin: Option<Origin>,
 }
@@ -31,7 +35,34 @@ pub struct Origin {
     pub wealth: u64,
 }
 
-/// Every movement of goods during one tick.
+/// Every movement of money during one tick, apart from revenue in `Flows`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Money {
+    /// Buyers to the treasury.
+    pub sales_tax: u64,
+    /// Agents to the treasury, on their sales.
+    pub income_tax: u64,
+    /// Agents to the treasury, on their cash.
+    pub wealth_tax: u64,
+    /// Estates with heirs to the treasury.
+    pub estate_tax: u64,
+    /// Estates without heirs to the treasury.
+    pub escheated: u64,
+    /// The dead to their children.
+    pub inherited: u64,
+    /// The treasury to agents.
+    pub transferred: u64,
+    /// Source: created for the treasury.
+    pub issued: u64,
+    /// Sink: estates without heirs where there is no treasury.
+    pub lost: u64,
+    /// Income tax due from agents who had already spent the money. Forgiven, not moved.
+    pub uncollected: u64,
+    /// Transfers promised but not funded. Not moved.
+    pub shortfall: u64,
+}
+
+/// Every movement of goods and money during one tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flows {
     /// Land to agents. A transfer, not a source.
@@ -50,7 +81,13 @@ pub struct Flows {
     pub traded: Basket,
     /// Parents to newborns. A transfer.
     pub endowed: Basket,
-    /// Exchanges agreed.
+    /// Between agents at auction, against money. A transfer.
+    pub sold: Basket,
+    /// Money buyers paid sellers for each good, before tax. A transfer.
+    pub revenue: Basket,
+    /// Public accounts and estates.
+    pub money: Money,
+    /// Barter exchanges agreed.
     pub deals: u64,
     /// Agents born.
     pub births: u32,

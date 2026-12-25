@@ -5,13 +5,14 @@ use sugarscape_engine::{Agent, Config, Flows, Origin, Purpose, Simulation};
 /// The rules of `ARCHITECTURE.md`, written for obviousness: coordinates, maps, and full scans.
 #[derive(Debug)]
 pub struct Oracle {
-    config: Config,
+    pub(crate) config: Config,
     tick: u32,
-    goods: Vec<usize>,
+    pub(crate) goods: Vec<usize>,
+    pub(crate) treasury: u64,
     identities: u32,
     land: [Vec<u32>; 2],
     capacities: [Vec<u32>; 2],
-    agents: BTreeMap<u32, Agent>,
+    pub(crate) agents: BTreeMap<u32, Agent>,
 }
 
 impl Oracle {
@@ -31,6 +32,7 @@ impl Oracle {
             let spice = if config.spice.is_some() { endowment } else { 0 };
             assert_eq!(agent.wealth, [endowment, spice]);
             assert_eq!((agent.born, agent.origin), (0, None));
+            assert_eq!((agent.cash, agent.income), (config.cash.into(), 0));
         }
         let goods = if config.spice.is_some() { vec![0, 1] } else { vec![0] };
         let capacities = simulation.capacities().clone();
@@ -40,7 +42,8 @@ impl Oracle {
         }
         assert_eq!(simulation.land(), &capacities, "land starts full");
         let (land, identities) = (capacities.clone(), config.agents);
-        let oracle = Self { config, tick: 0, goods, identities, land, capacities, agents };
+        let oracle =
+            Self { config, tick: 0, goods, treasury: 0, identities, land, capacities, agents };
         oracle.compare(simulation);
         oracle
     }
@@ -57,6 +60,14 @@ impl Oracle {
         }
         if let Some(ages) = self.config.fertility {
             self.breed(ages, engine, &mut flows);
+        }
+        if let Some(market) = self.config.market {
+            self.exchange(market, engine, &mut flows);
+        }
+        if let Some(government) = self.config.government.clone()
+            && self.tick.is_multiple_of(government.period)
+        {
+            self.govern(&government, &mut flows);
         }
         flows
     }
@@ -115,9 +126,30 @@ impl Oracle {
             let is_child =
                 |a: &Agent| a.origin.is_some_and(|origin| origin.parents.contains(&deceased.id));
             let mut heirs: Vec<_> = self.agents.values_mut().filter(|a| is_child(a)).collect();
+            let orphaned = heirs.is_empty() || !self.config.inheritance;
+            let mut cash = deceased.cash;
+            match (&self.config.government, orphaned) {
+                (None, true) => flows.money.lost += std::mem::take(&mut cash),
+                (Some(_), true) => {
+                    flows.money.escheated += cash;
+                    self.treasury += std::mem::take(&mut cash);
+                }
+                (Some(government), false) => {
+                    let tax = Self::percent(cash, government.estate_tax);
+                    flows.money.estate_tax += tax;
+                    self.treasury += tax;
+                    cash -= tax;
+                }
+                (None, false) => {}
+            }
+            flows.money.inherited += cash;
+            for unit in 0..usize::try_from(cash).expect("small worlds") {
+                let heir = unit % heirs.len();
+                heirs[heir].cash += 1;
+            }
             for &good in &self.goods {
                 let estate = deceased.wealth[good];
-                if heirs.is_empty() || !self.config.inheritance {
+                if orphaned {
                     flows.expired[good] += estate;
                     continue;
                 }
@@ -244,6 +276,8 @@ impl Oracle {
                 born: self.tick,
                 lifespan: from(3).lifespan,
                 wealth: [0, 0],
+                cash: 0,
+                income: 0,
                 origin: Some(Origin {
                     parents: [first, second],
                     wealth: couple[0].wealth[0]
@@ -271,6 +305,7 @@ impl Oracle {
     /// Require the engine to be in the same state.
     pub fn compare(&self, simulation: &Simulation) {
         assert_eq!(simulation.tick(), self.tick);
+        assert_eq!(simulation.treasury(), self.treasury, "treasury after {}", self.tick);
         assert_eq!(simulation.land(), &self.land, "land after tick {}", self.tick);
         let agents: Vec<_> = self.agents.values().copied().collect();
         assert_eq!(simulation.agents(), agents, "agents after tick {}", self.tick);

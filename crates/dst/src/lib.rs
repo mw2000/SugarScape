@@ -1,5 +1,7 @@
 #![doc = include_str!("../README.md")]
 
+mod exchequer;
+
 mod harness;
 pub use harness::{Case, Harness, Random};
 

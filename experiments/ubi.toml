@@ -1,0 +1,30 @@
+# What does a larger tax-funded basic income do? Each arm pays out all it collects.
+version = 1
+name = "ubi"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+
+[[arms]]
+name = "untaxed"
+world = { government = { transfer = 200000 } }
+
+[[arms]]
+name = "tax-10"
+world = { government = { transfer = 200000, income_tax = [[0, 1000]] } }
+
+[[arms]]
+name = "tax-25"
+world = { government = { transfer = 200000, income_tax = [[0, 2500]] } }
+
+[[arms]]
+name = "tax-50"
+world = { government = { transfer = 200000, income_tax = [[0, 5000]] } }

@@ -12,6 +12,9 @@ For sorted survivor holdings `x_1 <= ... <= x_n` with sum `T` and mean `m`:
 - `poverty_rate` is the share holding less than half the median, a relative measure.
 - `welfare` is the mean of `(sugar^a * spice^b)^(1/(a+b))` with metabolisms `a` and `b`; with
   sugar alone it equals the holding.
+- `mean_cash` and `cash_gini` describe money alone. No figure adds money to goods.
+- `sugar_price` and `spice_price` are the tick's auction revenue per unit sold, before tax. They
+  are zero when nothing was sold, which is not a price.
 - `persistence` is Spearman's rank correlation, over agents with parents, between the wealth of
   both parents at the birth and the agent's wealth now. High means low mobility. It is not
   adjusted for age, and is zero when either side is constant.

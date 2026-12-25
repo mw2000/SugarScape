@@ -28,6 +28,12 @@ pub struct Simulation {
     pub(crate) sites: Vec<u32>,
     /// Per agent slot: the cell proposed this tick.
     proposals: Vec<u32>,
+    /// Highest price and slot of every buyer, best first, during an auction.
+    pub(crate) bids: Vec<(u64, u32)>,
+    /// Lowest price and slot of every seller, best first, during an auction.
+    pub(crate) asks: Vec<(u64, u32)>,
+    /// Money the government holds.
+    pub(crate) treasury: u64,
     /// Estates of this tick's dead, sorted by identity.
     pub(crate) estates: Vec<Estate>,
     /// Draw and slot of every agent, highest first, while neighbors deal with each other.
@@ -36,6 +42,10 @@ pub struct Simulation {
     pub(crate) mated: Vec<bool>,
     /// All goods on land and in hands, as of the last audit.
     stock: [Basket; 2],
+    /// All money in hands, as of the last audit.
+    cash: u64,
+    /// Money in the treasury, as of the last audit.
+    reserve: u64,
 }
 
 impl Simulation {
@@ -60,12 +70,14 @@ impl Simulation {
                 born: 0,
                 lifespan: draws.within(Purpose::Lifespan, id, config.lifespan),
                 wealth: [config.wealth.into(), config.spice.map_or(0, |_| config.wealth.into())],
+                cash: config.cash.into(),
+                income: 0,
                 origin: None,
             })
             .collect();
         let capacities = Terrain::capacities(&config);
         let identities = config.agents;
-        Ok(Self::assemble(config, 0, identities, capacities.clone(), capacities, agents))
+        Ok(Self::assemble(config, 0, identities, 0, capacities.clone(), capacities, agents))
     }
 
     /// Index a validated state.
@@ -73,6 +85,7 @@ impl Simulation {
         config: Config,
         tick: u32,
         identities: u32,
+        treasury: u64,
         land: [Vec<u32>; 2],
         capacities: [Vec<u32>; 2],
         agents: Vec<Agent>,
@@ -92,12 +105,18 @@ impl Simulation {
             capacities,
             agents,
             sites,
+            bids: Vec::new(),
+            asks: Vec::new(),
+            treasury,
             estates: Vec::new(),
             order: Vec::new(),
             mated: Vec::new(),
             stock: [[0; 2]; 2],
+            cash: 0,
+            reserve: treasury,
         };
         simulation.stock = simulation.count();
+        simulation.cash = simulation.count_cash();
         simulation
     }
 
@@ -111,6 +130,12 @@ impl Simulation {
     #[must_use]
     pub fn tick(&self) -> u32 {
         self.tick
+    }
+
+    /// Money the government holds.
+    #[must_use]
+    pub fn treasury(&self) -> u64 {
+        self.treasury
     }
 
     /// Living agents, sorted by identity.
@@ -173,8 +198,16 @@ impl Simulation {
         if !self.estates.is_empty() {
             self.bequeath(&mut flows);
         }
+        self.treasury += flows.money.estate_tax + flows.money.escheated;
         if self.config.trade > 0 || self.config.fertility.is_some() {
             self.meet(next, &mut flows);
+        }
+        if let Some(market) = self.config.market {
+            self.exchange(market, &mut flows);
+            self.treasury += flows.money.sales_tax;
+        }
+        if self.config.government.as_ref().is_some_and(|g| next.is_multiple_of(g.period)) {
+            self.govern(&mut flows);
         }
         self.audit(&flows);
         self.tick = next;
@@ -295,6 +328,7 @@ impl Simulation {
                 if config.inheritance {
                     estates.push(Estate::of(agent));
                 } else {
+                    flows.money.abandon(agent.cash, config.government.is_some());
                     for good in 0..goods {
                         flows.expired[good] += agent.wealth[good];
                     }
@@ -332,7 +366,8 @@ impl Simulation {
         self.order.sort_unstable_by_key(|&rank| Reverse(rank));
     }
 
-    /// Recount all goods and reconcile land and hands with the flows, each on its own.
+    /// Recount everything, reconcile land and hands with the flows of each good, and hands and
+    /// treasury with the flows of money, each on its own.
     #[instrument(level = "trace", skip_all)]
     fn audit(&mut self, flows: &Flows) {
         let closing = self.count();
@@ -350,6 +385,25 @@ impl Simulation {
             );
         }
         self.stock = closing;
+
+        let (cash, money) = (self.count_cash(), &flows.money);
+        let duties = money.sales_tax + money.income_tax + money.wealth_tax + money.estate_tax;
+        let receipts = duties + money.escheated;
+        assert_eq!(
+            self.cash + money.transferred,
+            cash + receipts + money.lost,
+            "cash does not reconcile: {flows:?}"
+        );
+        assert_eq!(
+            self.reserve + receipts + money.issued,
+            self.treasury + money.transferred,
+            "the treasury does not reconcile: {flows:?}"
+        );
+        (self.cash, self.reserve) = (cash, self.treasury);
+    }
+
+    fn count_cash(&self) -> u64 {
+        self.agents.iter().map(|agent| agent.cash).sum()
     }
 
     /// Goods on land, then in hands.

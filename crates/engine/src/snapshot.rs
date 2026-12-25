@@ -1,17 +1,19 @@
 use tracing::instrument;
 
 use crate::terrain::Terrain;
-use crate::{Agent, Config, Error, Landscape, Origin, Simulation};
+use crate::{Agent, Auction, Config, Error, Government, Landscape, Market, Origin, Simulation};
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 2;
-/// Magic, version, twenty `u32` settings, the seed, tick, identities, and population.
-const HEADER_BYTES: u64 = 4 + 4 + 20 * 4 + 8 + 3 * 4;
+const VERSION: u32 = 3;
+/// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
+const SETTINGS: usize = 32 + 2 * Government::BRACKETS_MAX;
+/// Magic, version, settings, the seed, tick, identities, population, and treasury.
+const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 3 * 4 + 8;
 /// One good on one cell.
 const SITE_BYTES: u64 = 4;
-/// Nine `u32` fields, two holdings, and the wealth of the parents.
-const AGENT_BYTES: u64 = 9 * 4 + 3 * 8;
+/// Nine `u32` fields, two holdings, cash, income, and the wealth of the parents.
+const AGENT_BYTES: u64 = 9 * 4 + 5 * 8;
 /// Parent of a founder.
 const NOBODY: u32 = u32::MAX;
 
@@ -55,9 +57,15 @@ impl Simulation {
         if reader.u32()? != VERSION {
             return Err(Error::Snapshot("unsupported version"));
         }
+        let encoded = reader.0;
         let config = reader.config()?;
         config.validate()?;
+        // Absent institutions and unused brackets have exactly one encoding.
+        if !encoded.starts_with(Self::settings(&config).map(u32::to_le_bytes).as_flattened()) {
+            return Err(Error::Snapshot("settings are not canonical"));
+        }
         let (tick, identities, population) = (reader.u32()?, reader.u32()?, reader.u32()?);
+        let treasury = reader.u64()?;
         let expected = HEADER_BYTES
             + SITE_BYTES * u64::from(config.cells()) * config.goods() as u64
             + AGENT_BYTES * u64::from(population);
@@ -108,7 +116,22 @@ impl Simulation {
                 return Err(Error::Snapshot("more goods than ever existed"));
             }
         }
-        Ok(Self::assemble(config, tick, identities, land, capacities, agents))
+        // An assessment clears incomes, and each auction pays at most all money for one unit.
+        let money = config.money(tick);
+        let assessed = config.government.as_ref().map_or(0, |g| u64::from(tick % g.period));
+        let auctions = config.market.map_or(0, |m| u64::from(m.rounds) * config.goods() as u64);
+        let earned = money * assessed * auctions;
+        let cash: u128 = agents.iter().map(|agent| u128::from(agent.cash)).sum();
+        if cash + u128::from(treasury) > money.into() {
+            return Err(Error::Snapshot("more money than ever existed"));
+        }
+        if treasury > 0 && config.government.is_none() {
+            return Err(Error::Snapshot("a treasury without a government"));
+        }
+        if agents.iter().any(|agent| agent.income > earned) {
+            return Err(Error::Snapshot("impossible income"));
+        }
+        Ok(Self::assemble(config, tick, identities, treasury, land, capacities, agents))
     }
 
     fn check(
@@ -151,6 +174,52 @@ impl Simulation {
         }
     }
 
+    /// Everything in the configuration except the seed. Zeros stand for what is absent, because
+    /// no valid range, number of rounds, period, or eligibility limit is zero.
+    fn settings(config: &Config) -> [u32; SETTINGS] {
+        let [spice, fertility] = [config.spice, config.fertility].map(Option::unwrap_or_default);
+        let market = config.market.map_or([0; 3], |market| {
+            [market.rounds, u32::from(market.auction == Auction::Discriminatory), market.thrift]
+        });
+        let mut settings = [0; SETTINGS];
+        let mut slots = settings.iter_mut();
+        let mut put = |values: &[u32]| {
+            for &value in values {
+                *slots.next().expect("a slot for every setting") = value;
+            }
+        };
+        put(&[config.width, config.height, config.agents, config.capacity, config.regrowth]);
+        put(&config.lifespan);
+        put(&[config.wealth]);
+        put(&config.vision);
+        put(&config.metabolism);
+        put(&spice);
+        put(&[config.trade]);
+        put(&fertility);
+        put(&[u32::from(config.inheritance), config.cash]);
+        put(&market);
+        let government = config.government.as_ref();
+        put(&government.map_or([0; 8], |government| {
+            [
+                government.period,
+                government.sales_tax,
+                government.wealth_tax,
+                government.estate_tax,
+                government.transfer,
+                government.below.unwrap_or(0),
+                government.mint,
+                u32::try_from(government.income_tax.len()).expect("few brackets"),
+            ]
+        }));
+        let brackets = government.map_or(&[][..], |government| &government.income_tax);
+        for slot in 0..Government::BRACKETS_MAX {
+            put(brackets.get(slot).unwrap_or(&[0; 2]));
+        }
+        put(&[u32::from(config.torus), u32::from(config.landscape == Landscape::Scattered)]);
+        assert!(slots.next().is_none(), "every slot is used");
+        settings
+    }
+
     fn encode(&self) -> Vec<u8> {
         let population = u32::try_from(self.agents.len()).expect("population fits u32");
         let length = HEADER_BYTES
@@ -158,40 +227,16 @@ impl Simulation {
             + AGENT_BYTES * u64::from(population);
         let length = usize::try_from(length).expect("a snapshot fits in memory");
         let mut bytes = Vec::with_capacity(length + blake3::OUT_LEN);
-        let config = &self.config;
-        // No valid range starts at zero.
-        let [spice, fertility] = [config.spice, config.fertility].map(Option::unwrap_or_default);
-        let settings = [
-            VERSION,
-            config.width,
-            config.height,
-            config.agents,
-            config.capacity,
-            config.regrowth,
-            config.lifespan[0],
-            config.lifespan[1],
-            config.wealth,
-            config.vision[0],
-            config.vision[1],
-            config.metabolism[0],
-            config.metabolism[1],
-            spice[0],
-            spice[1],
-            config.trade,
-            fertility[0],
-            fertility[1],
-            u32::from(config.inheritance),
-            u32::from(config.torus),
-            u32::from(config.landscape == Landscape::Scattered),
-        ];
         bytes.extend_from_slice(MAGIC);
-        for value in settings {
+        bytes.extend_from_slice(&VERSION.to_le_bytes());
+        for value in Self::settings(&self.config) {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        bytes.extend_from_slice(&config.seed.to_le_bytes());
+        bytes.extend_from_slice(&self.config.seed.to_le_bytes());
         bytes.extend_from_slice(&self.tick.to_le_bytes());
         bytes.extend_from_slice(&self.identities.to_le_bytes());
         bytes.extend_from_slice(&population.to_le_bytes());
+        bytes.extend_from_slice(&self.treasury.to_le_bytes());
         for value in self.land.iter().flatten() {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -211,7 +256,7 @@ impl Simulation {
             ] {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
-            for value in [agent.wealth[0], agent.wealth[1], wealth] {
+            for value in [agent.wealth[0], agent.wealth[1], agent.cash, agent.income, wealth] {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }
@@ -253,6 +298,35 @@ impl Reader<'_> {
         self.range().map(|range| (range != [0; 2]).then_some(range))
     }
 
+    fn market(&mut self) -> Result<Option<Market>, Error> {
+        let (rounds, discriminatory, thrift) = (self.u32()?, self.flag()?, self.u32()?);
+        let auction = if discriminatory { Auction::Discriminatory } else { Auction::Uniform };
+        Ok((rounds > 0).then_some(Market { rounds, auction, thrift }))
+    }
+
+    fn government(&mut self) -> Result<Option<Government>, Error> {
+        let period = self.u32()?;
+        let [sales_tax, wealth_tax, estate_tax] = [self.u32()?, self.u32()?, self.u32()?];
+        let (transfer, below, mint) = (self.u32()?, self.u32()?, self.u32()?);
+        let brackets = self.u32()? as usize;
+        let mut income_tax = Vec::with_capacity(Government::BRACKETS_MAX);
+        for _ in 0..Government::BRACKETS_MAX {
+            income_tax.push(self.range()?);
+        }
+        income_tax.truncate(brackets);
+        let below = (below > 0).then_some(below);
+        Ok((period > 0).then_some(Government {
+            period,
+            sales_tax,
+            income_tax,
+            wealth_tax,
+            estate_tax,
+            transfer,
+            below,
+            mint,
+        }))
+    }
+
     fn config(&mut self) -> Result<Config, Error> {
         Ok(Config {
             width: self.u32()?,
@@ -268,6 +342,9 @@ impl Reader<'_> {
             trade: self.u32()?,
             fertility: self.optional_range()?,
             inheritance: self.flag()?,
+            cash: self.u32()?,
+            market: self.market()?,
+            government: self.government()?,
             torus: self.flag()?,
             landscape: if self.flag()? { Landscape::Scattered } else { Landscape::Peaks },
             seed: self.u64()?,
@@ -278,11 +355,12 @@ impl Reader<'_> {
         let (id, position, vision) = (self.u32()?, self.u32()?, self.u32()?);
         let metabolism = self.range()?;
         let (born, lifespan, parents) = (self.u32()?, self.u32()?, self.range()?);
-        let (wealth, inherited) = ([self.u64()?, self.u64()?], self.u64()?);
+        let wealth = [self.u64()?, self.u64()?];
+        let (cash, income, inherited) = (self.u64()?, self.u64()?, self.u64()?);
         let origin = match (parents, inherited) {
             ([NOBODY, NOBODY], 0) => None,
             _ => Some(Origin { parents, wealth: inherited }),
         };
-        Ok(Agent { id, position, vision, metabolism, born, lifespan, wealth, origin })
+        Ok(Agent { id, position, vision, metabolism, born, lifespan, wealth, cash, income, origin })
     }
 }

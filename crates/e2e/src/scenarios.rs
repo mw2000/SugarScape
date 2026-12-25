@@ -34,6 +34,17 @@ trade = 5
 lifespan = [10, 30]
 fertility = [2, 20]
 inheritance = true
+cash = 500
+market = { rounds = 3, thrift = 2 }
+
+[world.government]
+period = 5
+sales_tax = 500
+income_tax = [[0, 1000], [100, 4000]]
+wealth_tax = 100
+estate_tax = 2000
+transfer = 300
+mint = 1000
 
 [[arms]]
 name = "control"
@@ -104,7 +115,7 @@ impl Scenarios {
         let rows: Vec<_> =
             reader.get_row_iter(None).expect("rows").map(|row| row.expect("a row")).collect();
         assert_eq!(rows.len(), 25);
-        let mut events = 0;
+        let (mut events, mut receipts) = (0, 0);
         for (tick, row) in (0_u32..).zip(&rows) {
             let shock = match tick {
                 12 => 4,
@@ -134,6 +145,8 @@ impl Scenarios {
                 ("inherited", flows.inherited),
                 ("traded", flows.traded),
                 ("endowed", flows.endowed),
+                ("sold", flows.sold),
+                ("revenue", flows.revenue),
             ];
             for (name, basket) in baskets {
                 for (good, units) in ["sugar", "spice"].into_iter().zip(basket) {
@@ -141,13 +154,31 @@ impl Scenarios {
                     assert!((read(&column) - count(units)).abs() < 0.5, "{column} at {tick}");
                 }
             }
-            events += u64::from(flows.births) + flows.deals;
+            let money = flows.money;
+            let accounts = [
+                ("treasury", simulation.treasury()),
+                ("sales_tax", money.sales_tax),
+                ("income_tax", money.income_tax),
+                ("wealth_tax", money.wealth_tax),
+                ("estate_tax", money.estate_tax),
+                ("escheated", money.escheated),
+                ("transferred", money.transferred),
+                ("issued", money.issued),
+                ("uncollected", money.uncollected),
+                ("shortfall", money.shortfall),
+            ];
+            for (name, amount) in accounts {
+                assert!((read(name) - count(amount)).abs() < 0.5, "{name} at {tick}");
+            }
+            receipts += money.sales_tax.min(money.income_tax).min(money.transferred);
+            events += u64::from(flows.births) + flows.deals + flows.sold[0] + flows.sold[1];
             if tick == 24 {
                 assert_eq!(read("gini").to_bits(), run.last.gini.to_bits());
                 assert_eq!(read("persistence").to_bits(), run.last.persistence.to_bits());
             }
         }
         assert!(events > 100, "the design exercises trade and births");
+        assert!(receipts > 0, "the design exercises taxes and transfers");
 
         let snapshot = "results/study/shocked/9.snapshot";
         let bytes = fs::read(program.directory.join(snapshot)).expect("a snapshot");
@@ -233,6 +264,10 @@ impl Scenarios {
             ("agents = 60", "agents = 301", "more agents than cells"),
             ("agents = 60", "agents = 60\nagnets = 1", "unknown field"),
             ("agents = 60", "agents = -1", "invalid value"),
+            ("cash = 500", "cash = 0", "a market needs cash"),
+            ("[100, 4000]", "[100, 10001]", "a tax rate exceeds the whole"),
+            ("[100, 4000]", "[0, 4000]", "income tax brackets must increase"),
+            ("period = 5", "period = 0", "period out of range"),
             ("agents = 60", "agents = 60\nseed = 1", "set the seed at the top level"),
             ("tick = 13", "tick = 25", "shock out of range"),
             ("tick = 12", "tick = 13", "increasing ticks"),
@@ -275,11 +310,13 @@ impl Scenarios {
             born: 0,
             lifespan: 9,
             wealth: [sugar, 0],
+            cash: 0,
+            income: 0,
             origin: None,
         };
         let measure = |wealth: &[u64]| {
             let agents: Vec<_> = wealth.iter().copied().map(person).collect();
-            Metrics::measure(1, &agents, [0; 2], &Flows::default())
+            Metrics::measure(1, &agents, [0; 2], 0, &Flows::default())
         };
 
         // Sorted 0 1 3 8: mean 3, median 2, pair differences 1+3+8+2+7+5 = 26 over 4 * 12.
@@ -306,9 +343,18 @@ impl Scenarios {
         // Welfare: one good counts as itself; 4 and 32 at needs 2 and 1 give (4^2 * 32)^(1/3) = 8.
         close(measure(&[8, 0, 3, 1]).welfare, 3.0);
         let trader = Agent { metabolism: [2, 1], wealth: [4, 32], ..person(0) };
-        let row = Metrics::measure(1, &[trader], [0; 2], &Flows::default());
+        let row = Metrics::measure(1, &[trader], [0; 2], 0, &Flows::default());
         close(row.welfare, 8.0);
         close(row.mean_wealth, 36.0);
+
+        // Money: purses 0 and 6 differ by 6 over 2 * 6. Ten units of spice for 35 cost 3.5 each.
+        let rich = Agent { cash: 6, ..person(1) };
+        let flows = Flows { sold: [0, 10], revenue: [0, 35], ..Flows::default() };
+        let row = Metrics::measure(1, &[person(1), rich], [0; 2], 0, &flows);
+        close(row.mean_cash, 3.0);
+        close(row.cash_gini, 0.5);
+        close(row.sugar_price, 0.0);
+        close(row.spice_price, 3.5);
 
         // Parents 1 2 3 4 against children 5 9 7 7, ranked 1 4 2.5 2.5: products of centered
         // ranks sum to 2.25 - 0.75, squares to 5 and 4.5. The founder is not a descendant.
@@ -318,7 +364,7 @@ impl Scenarios {
         };
         let mut family: Vec<_> = [(1, 5), (2, 9), (3, 7), (4, 7)].map(heir).into();
         family.push(person(1_000));
-        let row = Metrics::measure(1, &family, [0; 2], &Flows::default());
+        let row = Metrics::measure(1, &family, [0; 2], 0, &Flows::default());
         assert_eq!(row.descendants, 4);
         close(row.persistence, 1.5 / 22.5_f64.sqrt());
 

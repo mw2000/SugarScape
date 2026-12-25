@@ -2,7 +2,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use sugarscape_engine::{Config, Simulation};
+use sugarscape_engine::{Config, Government, Market, Simulation};
 
 use crate::Error;
 use crate::telemetry::Telemetry;
@@ -13,7 +13,7 @@ pub(crate) struct Benchmark {
     pub(crate) ticks: u32,
     /// Break time down by phase. The instrumentation slows the run.
     pub(crate) phases: bool,
-    /// Add spice, trade, births, and inheritance to the default world.
+    /// Add spice, barter, births, inheritance, money, and government to the default world.
     pub(crate) full: bool,
 }
 
@@ -32,6 +32,13 @@ impl Benchmark {
             config.lifespan = [60, 100];
             config.fertility = Some([12, 50]);
             config.inheritance = true;
+            config.cash = 1_000;
+            config.market = Some(Market::default());
+            config.government = Some(Government {
+                income_tax: vec![[0, 2_500]],
+                transfer: Config::CASH_MAX,
+                ..Government::default()
+            });
         }
         let phases = self.phases.then(Telemetry::phases);
 

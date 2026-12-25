@@ -113,6 +113,8 @@ impl Runner {
             "gini": stocks.gini,
             "welfare": stocks.welfare,
             "descendants": stocks.descendants,
+            "mean_cash": stocks.mean_cash,
+            "treasury": stocks.treasury,
             "config": simulation.config(),
         }))?)
     }

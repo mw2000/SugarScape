@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::Error;
+use crate::{Error, Government, Market};
 
 /// How cell capacities are arranged.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -42,6 +42,12 @@ pub struct Config {
     pub fertility: Option<[u32; 2]>,
     /// Whether living children receive an estate. Otherwise it is destroyed.
     pub inheritance: bool,
+    /// Money each founder starts with. Zero means there is none.
+    pub cash: u32,
+    /// Where goods are sold for money. Needs cash.
+    pub market: Option<Market>,
+    /// Taxes and transfers. Needs cash.
+    pub government: Option<Government>,
     /// Whether sight and movement wrap around the edges.
     pub torus: bool,
     /// Arrangement of capacities.
@@ -66,6 +72,9 @@ impl Default for Config {
             trade: 0,
             fertility: None,
             inheritance: false,
+            cash: 0,
+            market: None,
+            government: None,
             torus: true,
             landscape: Landscape::Peaks,
             seed: 0,
@@ -84,6 +93,14 @@ impl Config {
     pub const TICKS_MAX: u32 = 1 << 20;
     /// Most deals per pair and tick.
     pub const TRADE_MAX: u32 = 1 << 10;
+    /// Most money per founder, and per transfer.
+    pub const CASH_MAX: u32 = 1 << 18;
+    /// Most money created per period.
+    pub const MINT_MAX: u32 = 1 << 24;
+    /// Most auctions per good and tick.
+    pub const ROUNDS_MAX: u32 = 1 << 7;
+    /// Longest time between assessments.
+    pub const PERIOD_MAX: u32 = 1 << 10;
     /// Largest initial endowment.
     pub const WEALTH_MAX: u32 = 1 << 20;
     /// Farthest sight.
@@ -115,13 +132,57 @@ impl Config {
             (within(self.regrowth, self.capacity), "regrowth must be in 1..=capacity"),
             (within(self.wealth, Self::WEALTH_MAX), "wealth out of range"),
             (self.trade <= Self::TRADE_MAX, "trade out of range"),
+            (self.cash <= Self::CASH_MAX, "cash out of range"),
+            (self.cash > 0 || self.market.is_none(), "a market needs cash"),
+            (self.cash > 0 || self.government.is_none(), "a government needs cash"),
+            (
+                self.market.is_none_or(|market| within(market.rounds, Self::ROUNDS_MAX)),
+                "rounds out of range",
+            ),
+            (
+                self.market.is_none_or(|market| within(market.thrift, Self::CAPACITY_MAX)),
+                "thrift out of range",
+            ),
             (self.trade == 0 || self.spice.is_some(), "trade needs spice"),
             (!self.inheritance || self.fertility.is_some(), "inheritance needs fertility"),
         ];
         match ranges.iter().chain(&checks).find(|(holds, _)| !holds) {
             Some((_, broken)) => Err(Error::Config(broken)),
+            None => self.government.as_ref().map_or(Ok(()), Self::validate_government),
+        }
+    }
+
+    fn validate_government(government: &Government) -> Result<(), Error> {
+        let Government { sales_tax, wealth_tax, estate_tax, .. } = *government;
+        let brackets = &government.income_tax;
+        let rates = brackets.iter().map(|bracket| bracket[1]);
+        let checks = [
+            (within(government.period, Self::PERIOD_MAX), "period out of range"),
+            (
+                [sales_tax, wealth_tax, estate_tax]
+                    .into_iter()
+                    .chain(rates)
+                    .all(|rate| rate <= Government::WHOLE),
+                "a tax rate exceeds the whole",
+            ),
+            (brackets.len() <= Government::BRACKETS_MAX, "too many income tax brackets"),
+            (brackets.is_sorted_by(|a, b| a[0] < b[0]), "income tax brackets must increase"),
+            (government.transfer <= Self::CASH_MAX, "transfer out of range"),
+            (government.below != Some(0), "nobody has less than no cash"),
+            (government.mint <= Self::MINT_MAX, "mint out of range"),
+        ];
+        match checks.iter().find(|(holds, _)| !holds) {
+            Some((_, broken)) => Err(Error::Config(broken)),
             None => Ok(()),
         }
+    }
+
+    /// All money that can exist after some ticks. Call only on a validated configuration.
+    pub(crate) fn money(&self, tick: u32) -> u64 {
+        let issued = self.government.as_ref().map_or(0, |government| {
+            u64::from(government.mint) * u64::from(tick / government.period)
+        });
+        u64::from(self.agents) * u64::from(self.cash) + issued
     }
 
     /// Number of cells. Call only on a validated configuration.
@@ -160,4 +221,12 @@ const _: () = {
     let stock = Config::CELLS_MAX as u128 * (land + Config::WEALTH_MAX as u128);
     // Barter multiplies two prices, and pricing a harvest multiplies a stock by two settings.
     assert!(stock < 1 << 63);
+};
+
+// Income over a period fits u64: at most all money for one unit of each good in every auction.
+const _: () = {
+    let founded = Config::CELLS_MAX as u128 * Config::CASH_MAX as u128;
+    let money = founded + Config::MINT_MAX as u128 * Config::TICKS_MAX as u128;
+    let auctions = 2 * Config::ROUNDS_MAX as u128 * Config::PERIOD_MAX as u128;
+    assert!(money * auctions < 1 << 64);
 };
