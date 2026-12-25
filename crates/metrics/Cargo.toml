@@ -1,0 +1,16 @@
+[package]
+name = "sugarscape-metrics"
+description = "Survivor wealth statistics, paired estimates, and Parquet output for Sugarscape."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sugarscape-engine.workspace = true
+
+parquet.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

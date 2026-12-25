@@ -1,0 +1,128 @@
+use serde::{Deserialize, Serialize};
+use sugarscape_engine::Flows;
+
+/// End-of-tick stocks, within-tick flows and survivor wealth statistics.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Metrics {
+    /// Simulation tick.
+    pub tick: u32,
+    /// Number of survivors.
+    pub population: u32,
+    /// Sugar remaining on the landscape.
+    pub available: u64,
+    /// Sugar transferred from landscape to agents.
+    pub harvested: u64,
+    /// Sugar metabolized by agents.
+    pub consumed: u64,
+    /// Sugar lost with departing agents.
+    pub expired: u64,
+    /// Sugar added to the landscape.
+    pub regenerated: u64,
+    /// Sugar removed from the landscape by the shock.
+    pub destroyed: u64,
+    /// Number of agents that died this tick.
+    pub deaths: u32,
+    /// Fraction of the starting population that died.
+    pub death_rate: f64,
+    /// Arithmetic mean of survivor sugar holdings.
+    pub mean_wealth: f64,
+    /// Middle holding, averaging the middle pair for an even population.
+    pub median_wealth: f64,
+    /// Interpolated tenth percentile of holdings.
+    pub p10_wealth: f64,
+    /// Interpolated ninetieth percentile of holdings.
+    pub p90_wealth: f64,
+    /// Population Gini coefficient of holdings.
+    pub gini: f64,
+    /// Theil T index of holdings in natural logarithm units.
+    pub theil: f64,
+    /// Lorenz curve ordinate at half the population.
+    pub bottom_half_share: f64,
+    /// Fraction of survivors with less than half the median holding.
+    pub poverty_rate: f64,
+}
+
+impl Metrics {
+    /// Measure one tick without modifying the simulation or writing to disk.
+    #[must_use]
+    pub fn measure(
+        tick: u32,
+        wealth: impl Iterator<Item = u64>,
+        available: u64,
+        flows: &Flows,
+    ) -> Self {
+        let mut values: Vec<_> = wealth.collect();
+        let population = u32::try_from(values.len()).expect("survivor count fits u32");
+        values.sort_unstable();
+
+        // Each new holding contributes its difference with every earlier holding.
+        // With < 2^32 agents and < 2^64 sugar each, even n * total fits u128.
+        let mut total = 0_u128;
+        let mut differences = 0_u128;
+        for (i, &value) in values.iter().enumerate() {
+            differences += i as u128 * u128::from(value) - total;
+            total += u128::from(value);
+        }
+
+        let n = f64::from(population);
+        let mean_wealth = approximate(total) / n.max(1.0);
+        let mut theil = 0.0;
+        for &value in values.iter().filter(|&&value| value > 0) {
+            let ratio = approximate(value.into()) / mean_wealth;
+            theil += ratio * ratio.ln();
+        }
+
+        let half = values.len() / 2;
+        let lower_total: u128 = values[..half].iter().copied().map(u128::from).sum();
+        let middle = if values.is_empty() { 0 } else { u128::from(values[half]) };
+        let twice_median = if population.is_multiple_of(2) && half > 0 {
+            u128::from(values[half - 1]) + middle
+        } else {
+            2 * middle
+        };
+        let twice_lower = 2 * lower_total + u128::from(population % 2) * middle;
+        let poor = values.partition_point(|&x| 4 * u128::from(x) < twice_median);
+        let deaths = f64::from(flows.deaths);
+
+        Self {
+            tick,
+            population,
+            available,
+            harvested: flows.harvested,
+            consumed: flows.consumed,
+            expired: flows.expired,
+            regenerated: flows.regenerated,
+            destroyed: flows.destroyed,
+            deaths: flows.deaths,
+            death_rate: deaths / (n + deaths).max(1.0),
+            mean_wealth,
+            median_wealth: approximate(twice_median) / 2.0,
+            p10_wealth: decile(&values, 1),
+            p90_wealth: decile(&values, 9),
+            gini: approximate(differences) / approximate((u128::from(population) * total).max(1)),
+            theil: (theil / n.max(1.0)).max(0.0),
+            bottom_half_share: approximate(twice_lower) / approximate((2 * total).max(1)),
+            poverty_rate: f64::from(u32::try_from(poor).expect("subset of survivors")) / n.max(1.0),
+        }
+    }
+}
+
+fn decile(values: &[u64], tenth: u64) -> f64 {
+    if values.is_empty() {
+        return 0.0;
+    }
+    let rank = tenth * (values.len() as u64 - 1);
+    let i = usize::try_from(rank / 10).expect("rank within slice");
+    let remainder = u128::from(rank % 10);
+    let lower = u128::from(values[i]);
+    let upper = u128::from(values[i + usize::from(remainder != 0)]);
+    approximate(10 * lower + remainder * (upper - lower)) / 10.0
+}
+
+/// Nearest-magnitude float, assembled from exactly representable 32-bit limbs.
+fn approximate(value: u128) -> f64 {
+    (0..4).rev().fold(0.0, |sum, limb| {
+        let bits = u32::try_from((value >> (32 * limb)) & 0xffff_ffff).expect("masked to 32 bits");
+        sum * 4_294_967_296.0 + f64::from(bits)
+    })
+}
