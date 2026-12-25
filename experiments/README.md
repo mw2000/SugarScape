@@ -214,6 +214,111 @@ hands. A tax that matched the promise every period could differ. Agents cannot
 react to a tax by working less, hiding income, or saving differently, which is
 where real funding sources differ most.
 
+## Credit: `credit.toml`
+
+**Question.** What does a bank add when firms cannot pay wages out of their own
+money?
+
+**Expectation.** Firms with credit hire and grow like firms founded with enough
+money, and expensive credit helps less.
+
+**Design.** 400 founders with families, two goods and 100,000 in cash each, and
+20 firms with 5,000. The control has no bank. The *bank* arm lends at 0.5% per
+tick from a reserve of a million, *dear* at 10%, and *rich* firms start with
+200,000 and no bank. Differences from the control at tick 50 and at the end;
+output counts harvests and production.
+
+| Arm | Population, 50 | Output, 50 | Population, 500 | Output, 500 | Employed, 500 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| unbanked | 186.6 | 714.8 | 2,009.2 | 4,823 | 17.4% |
+| bank | +81.2 ± 3.8 | +463 ± 12 | -51.1 ± 22.5 | -154 ± 35 | -0.6 ± 0.3 |
+| dear | +69.5 ± 3.9 | +307 ± 14 | -410.2 ± 24.2 | -1,309 ± 39 | -9.6 ± 0.3 |
+| rich | +84.0 ± 5.6 | +481 ± 18 | +17.3 ± 33.0 | +35 ± 49 | +0.3 ± 0.4 |
+
+**Result.** Credit matters while money is scarce relative to wages, and then
+stops. Early on a day's wage often exceeds what an unbanked firm owns, so it
+hires hardly anyone, and fewer people survive. The bank replaces the missing
+money about as well as an endowment. Prices and wages fall as the population and
+its goods grow, until firms can pay their workers by themselves, and by tick 300
+there is no lending at all.
+
+After that the interest rate only does harm, even without loans, because the
+investment rule counts interest as a cost of capital. At 10% firms stay small.
+That is an assumption about firms and not a finding about banks. No firm went
+bankrupt in any arm.
+
+## Automation: `automation.toml`
+
+**Question.** Who gains when machines can do the work?
+
+**Expectation.** Output rises, jobs and wages fall, and owners gain most.
+
+**Design.** The bank arm above is the control, *labor*. In the *machines* arm a
+unit of capital does 2% of a worker's work by itself from tick 250 on, so both
+arms share their history until then. In the *productive* arm firms are twice as
+productive from the start and still need people; it shows better technology
+without replacement, but it differs from the control for longer. The real wage is
+in units of goods at the mean price. Differences from the control:
+
+| Outcome | Labor, 300 | Machines, 300 | Labor, 500 | Machines, 500 | Productive, 500 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| population | 1,643 | -219 ± 17 | 1,958 | +281 ± 21 | +410 ± 40 |
+| output | 4,290 | +3,781 ± 28 | 4,669 | +4,203 ± 36 | +7,624 ± 156 |
+| employed | 20.2% | -17.6 ± 0.7 | 16.8% | -1.4 ± 0.9 | +50.7 ± 1.1 |
+| real wage | 2.06 | -0.17 ± 0.03 | 2.04 | -0.42 ± 0.03 | +0.90 ± 0.07 |
+| mean welfare | 26.4 | -4.7 ± 0.4 | 24.9 | +20.5 ± 0.9 | +80.6 ± 2.9 |
+| median goods | 29.8 | +0.2 ± 0.4 | 29.0 | +2.4 ± 0.7 | +63.0 ± 5.2 |
+| Gini of goods | 0.548 | -0.065 ± 0.005 | 0.551 | +0.127 ± 0.007 | +0.100 ± 0.009 |
+
+**Result.** Machines nearly double output, but the gain goes to few: mean welfare
+rises by 82% and the median holding by 8%. Real wages fall by a fifth. Technology
+that needs people raises the median more than threefold.
+
+The way there is a crisis. From tick 261 to 290 firms put over 99% of what they
+make into machines, sell next to nothing, pay no dividends, and hire on credit
+until they cannot pay interest. Every one of the 30 worlds had bankruptcies, all between ticks 260 and
+298. They cost the bank 97% of its million on average, and its deficit remains
+in 17 worlds. Jobs nearly disappear and the population shrinks, before sales
+resume and both recover. The firms' rule causes this: it invests a tenth of its
+capital whenever one more tick of output pays for it, and does not foresee that
+it runs out of cash. More careful firms might avoid the crisis.
+
+## Governance: `governance.toml`
+
+**Question.** What income tax do people choose, does it matter whether votes
+count per person or per unit of cash, and what does the choice do once machines
+arrive?
+
+**Expectation.** The majority earns less than the mean and chooses a high tax.
+Votes by cash choose a lower one.
+
+**Design.** The world of the machines arm with a government that pays out all it
+has equally every 10 ticks. It taxes income at 0% (*untaxed*), at 50% (*half*),
+or at a rate that starts at 0% and moves 5 points at each vote, one vote per
+person (*people*) or per unit of cash (*money*). At the end:
+
+| Outcome | Untaxed | Half | People | Money |
+| --- | ---: | ---: | ---: | ---: |
+| tax rate | 0% | 50% | 100% | 100% |
+| population | 2,317 | +8 ± 19 | +63 ± 14 | +69 ± 13 |
+| mean welfare | 39.6 | -2.7 ± 0.9 | -4.7 ± 0.7 | -4.3 ± 0.6 |
+| median goods | 34.2 | +1.2 ± 0.7 | +4.7 ± 0.7 | +5.1 ± 0.8 |
+| Gini of goods | 0.628 | -0.028 ± 0.008 | -0.068 ± 0.006 | -0.068 ± 0.005 |
+| Gini of cash | 0.649 | -0.070 ± 0.010 | -0.127 ± 0.010 | -0.127 ± 0.007 |
+| output | 8,986 | -17 ± 61 | +21 ± 68 | +0 ± 68 |
+
+**Result.** Both votes take all income in every world. Counting cash slows this
+down, to a mean of 90% at tick 250, and does not change where it ends. Income is
+so concentrated that people below the mean also hold most of the cash. Full
+taxation gives the median person 14% more goods and narrows inequality. The mean
+falls because the rich lose more than others gain, and output does not change.
+
+That last point is an assumption at work. Agents who follow the built-in rule do
+not work or sell less when taxed, and voters do not expect them to, so nothing
+speaks against a rate of 100%. The bank fails here too, in every arm. This
+study shows what a given institution chooses, and not that people would build
+it: nobody in the model can found or refuse a government.
+
 ## A learned forager: `crates/python/examples/forage.py`
 
 **Question.** Can reinforcement learning match the built-in rule for moving?
