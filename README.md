@@ -44,16 +44,27 @@ prices, money, uniform-price and discriminatory call auctions, taxes on sales,
 income, wealth and estates, universal or targeted transfers paid from a real
 treasury, money creation, audited accounts of each good and of money, snapshots,
 replay, paired experiments, sweeps, inequality, welfare and mobility statistics,
-and Parquet output. Everything beyond one good and death is off unless an
-experiment sets it.
+and Parquet output. Python bindings offer batches of worlds, Gymnasium and
+PettingZoo environments, and planners that set taxes. Everything beyond one good
+and death is off unless an experiment sets it.
 
-Not started: credit, firms, public goods, learning, Python bindings, and
-parallelism within one world.
+Not started: credit, firms, public goods, and parallelism within one world.
 [`ROADMAP.md`](ROADMAP.md) lists what each must prove before it is accepted.
 
-Other limits: every agent follows the same rules, all founders start at age
-zero, nobody replaces the dead in a world without births, and the auction
+Other limits: agents decide only where to go and how much to value money, and
+bargain and have children by rule; all founders start at age zero, nobody replaces the dead in a world without births, and the auction
 ignores distance.
+
+## Python
+
+```sh
+pip install ./crates/python
+```
+
+One agent, a whole society, or a tax planner can be controlled from outside;
+everyone else follows the built-in rules. See
+[`crates/python`](crates/python/README.md) for the interfaces and
+[the notes](experiments/README.md) for two trained baselines.
 
 ## Observability
 
@@ -70,25 +81,30 @@ LTO, overflow checks on. Medians of three runs; one run for ten million.
 
 | Founders | Survivors | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,000 | 363 | 5.4 M | 11,838 | 0.07 / 0.16 | 3 MiB |
-| 10,000 | 3,210 | 5.5 M | 1,283 | 0.67 / 1.54 | 6 MiB |
-| 100,000 | 33,905 | 4.5 M | 102 | 8.4 / 23.7 | 32 MiB |
-| 1,000,000 | 374,662 | 3.1 M | 7.0 | 125 / 333 | 303 MiB |
-| 10,000,000 | 4,063,793 | 1.7 M | 0.25 | 3,616 / 6,084 | 3,032 MiB |
+| 1,000 | 363 | 5.1 M | 11,319 | 0.07 / 0.18 | 3 MiB |
+| 10,000 | 3,210 | 5.4 M | 1,259 | 0.70 / 1.60 | 6 MiB |
+| 100,000 | 33,905 | 4.8 M | 109 | 7.8 / 21.6 | 32 MiB |
+| 1,000,000 | 374,662 | 3.0 M | 6.7 | 132 / 331 | 303 MiB |
+| 10,000,000 | 4,063,793 | 1.6 M | 0.24 | 4,133 / 6,403 | 3,032 MiB |
 
 With spice, barter, births, inheritance, auctions, an income tax, and a basic
 income (`--full`):
 
 | Founders | Survivors | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,000 | 191 | 1.2 M | 2,904 | 0.28 / 0.78 | 4 MiB |
-| 10,000 | 1,484 | 1.2 M | 312 | 2.81 / 8.80 | 7 MiB |
-| 100,000 | 10,038 | 0.7 M | 19 | 46.4 / 166 | 42 MiB |
+| 1,000 | 191 | 1.1 M | 2,758 | 0.30 / 0.78 | 4 MiB |
+| 10,000 | 1,484 | 1.2 M | 311 | 2.80 / 8.65 | 7 MiB |
+| 100,000 | 10,038 | 0.7 M | 19 | 47.7 / 159 | 42 MiB |
 
 Agent-steps count only the living. Peak memory includes a snapshot and a
 restored copy. Choosing a cell is the largest phase of the default world; with
-everything on, auctions take 62% of a tick at 100,000 founders. Reproduce a row
+everything on, auctions take 59% of a tick at 100,000 founders. Reproduce a row
 with `sugarscape benchmark --agents N --ticks T [--full]`.
+
+From Python, a tick in which every agent observes and chooses a path runs at
+1.8 M agent-steps/s on one thread and 3.7 M on four, for 256 worlds of 400
+founders over 100 ticks. That includes building the arrays and a trivial policy
+in `NumPy`.
 
 ## Learn more
 

@@ -5,7 +5,7 @@ These results describe an artificial society with the rules in
 economies.
 
 Every table shows the state after the last tick, 200 unless stated: the control mean, and the mean
-paired difference with its 95% margin over seeds 1 to 30. Wealth statistics
+paired difference with its 95% margin, over seeds 1 to 30 unless stated. Wealth statistics
 cover survivors only, so read them beside the population. The margins are not
 corrected for looking at several outcomes, and one horizon was examined unless
 stated. The expectations were written down after the runs and are not
@@ -213,3 +213,74 @@ and in every arm but sales the price moved about in step with the money left in
 hands. A tax that matched the promise every period could differ. Agents cannot
 react to a tax by working less, hiding income, or saving differently, which is
 where real funding sources differ most.
+
+## A learned forager: `crates/python/examples/forage.py`
+
+**Question.** Can reinforcement learning match the built-in rule for moving?
+
+**Expectation.** Yes, and it may do better, because the rule looks one tick
+ahead.
+
+**Design.** One founder among 143 rule-followers on a 30 by 30 map with two
+goods learns with masked PPO for 1.6 million steps, one training seed. Its
+reward is the logarithm of its welfare per tick. The table shows the sum over
+200 ticks on 400 worlds that were not used in training or in choosing the
+setup, and paired differences from the rule with 95% margins.
+
+| Policy | Lifetime utility | Against the rule |
+| --- | ---: | ---: |
+| built-in rule | 243.8 | |
+| stay home | 30.4 | -213.4 ± 31.6 |
+| random open path | 55.1 | -188.7 ± 29.6 |
+| masked PPO | 264.8 | +21.0 ± 15.5 |
+
+**Result.** The learned forager beats the rule by 9%. An earlier setup, plain
+PPO for 1 million steps with a smaller network, unscaled inputs, and no mask,
+reached only a third of the rule's utility; which of these changes mattered was
+not tested. One training seed says nothing about how reliably PPO gets there,
+and a policy trained among rule-followers may fail among copies of itself.
+
+## Learned taxation: `crates/python/examples/taxes.py`
+
+**Question.** Does a planner that learns to set taxes every period beat the
+best policy that never changes, and does the answer survive when agents adapt?
+
+**Expectation.** A small gain from reacting to the state of the economy, and
+less once agents adapt.
+
+**Design.** 256 founders on a 40 by 40 map with two goods, families, money, an
+auction, and a treasury that pays out all it has. Every 10 ticks, for 30
+periods, the planner picks a tax on income (0, 10, 25, or 50%), wealth (0, 1, or
+5%), estates (0, 50, or 100%), and sales (0, 10, or 30%). It maximizes
+equality-adjusted welfare: mean welfare times survivors per founder times one
+minus the Gini of goods. That is one of seven objectives on offer and not a
+recommendation. The best fixed policy is the best of all 108 on 20 other worlds;
+the planner learns with PPO for 60,000 decisions, one training seed.
+
+In the first society agents follow the built-in rule. For the second, one agent
+first learns with PPO how much to value money, with weights 1, 2, 4, 8, or 16 and
+4 for everyone else, in worlds with different fixed taxes. Then everyone adopts
+its policy. Means over all periods in 100 evaluation worlds, and paired
+differences from the best fixed policy:
+
+| Society | Policy | Objective | Survivors per founder |
+| --- | --- | ---: | ---: |
+| rule | best fixed | 20.33 | 1.73 |
+| rule | no tax | -4.11 ± 0.41 | -0.25 ± 0.05 |
+| rule | learned | -0.11 ± 0.45 | +0.01 ± 0.05 |
+| adapted | best fixed | 26.47 | 2.06 |
+| adapted | no tax | -2.90 ± 0.23 | -0.13 ± 0.02 |
+| adapted | learned | -0.10 ± 0.27 | +0.01 ± 0.02 |
+
+**Result.** Learning finds a policy as good as the best fixed one and no better.
+Both clearly beat no tax. The best fixed policy takes whole estates and 30% of
+sales, and in the adapted society also 1% of wealth. Two of these rates are the
+highest on offer, so the true optimum may lie beyond them.
+
+**What adaptation means here.** The trained agent learned one thing: to value
+money at 2 instead of 4, at every age and under every tax. So the second society
+differs from the first by a constant, and does not respond to policy. The
+question of whether tax policy survives agents who react to it remains open.
+The constant matters more than any tax: without taxes the objective is 16.2 at
+a weight of 4, 23.6 at 2, and 28.7 at 1. What was best for one agent among
+neighbors at 4 is not what would be best for all.
