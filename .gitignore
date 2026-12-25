@@ -1,3 +1,5 @@
 run_data.csv
 __pycache__
-config.json
+/target/
+/results/
+/failures/
