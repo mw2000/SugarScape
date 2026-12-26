@@ -44,8 +44,8 @@ candidate is in the set when `d'Ω⁻¹d / (1/S + 1/D)` is at most `(S−1)K/(S�
 run until a round leaves the box unchanged, so that the set's edges are found. A setting's interval runs
 from its least to its greatest value in the set. If the model made the data and its targets were
 normal across worlds, the truth would be in the set 95% of the time. It is not: on 500 drawn truths the
-test rejects the truth 59 times rather than about 25, as the coverage below shows, for reasons not yet
-established.
+test rejects the truth 59 times rather than about 25, because the targets are not normal, as
+[the tails](#why-the-test-is-too-liberal-heavy-tails) show.
 
 A setting is **not identified** when its interval spans over half its range, or when the set holds only
 one value of it, which cannot say how far the set reaches. A star marks an interval that reaches the
@@ -150,6 +150,30 @@ python calibration/coverage.py calibration/recovery.toml --test-only --draw 2026
 python calibration/coverage.py calibration/recovery.toml --test-only --draw 20261229 --cases 400 \
     --search 310001 --truth 360001                                # 52 of 400, 13 min
 ```
+
+### Why the test is too liberal: heavy tails
+
+```sh
+python calibration/tails.py calibration/recovery.toml --draw 20261231 --cases 12 --seed 1000001   # 8 min
+```
+
+At each of 12 more drawn truths, the script runs 2,000 worlds and draws a candidate's worlds and 32
+worlds of data from that one pool, 4,000 times. The candidate then did make the data, so a test at 5%
+should reject it 5% of the time. The means over the 12 truths:
+
+| Worlds per candidate | Drawn from | Rejected |
+| ---: | --- | ---: |
+| 16 | normal draws of the same means and covariance | 5.1% |
+| 16 | the worlds | 10.6% |
+| 32 | the worlds | 9.3% |
+| 64 | the worlds | 7.8% |
+| 128 | the worlds | 6.8% |
+
+The test is therefore right for normal targets, and the worlds are not normal: a few lie far from the
+rest, and 16 worlds usually miss them and understate the spread. At the two truths whose targets are
+closest to normal, with a largest kurtosis of 3.3 and 3.4, it rejects 5.5% and 5.8%; at the worst, with
+43, it rejects 21%. More worlds help slowly. A test that allows for such tails, or targets that a few
+odd worlds cannot move, would be the repair, and neither is built.
 
 The set is also more cautious than the errors were. The longest life is identified in 4 of 20 cases,
 against 14, because the shortest and longest lives trade against each other along a ridge that the
