@@ -22,6 +22,8 @@ impl Suite {
     const POPULATIONS: [u32; 5] = [1_000, 10_000, 100_000, 1_000_000, 10_000_000];
     /// The full economy is too slow for ten million founders on one machine.
     const FULL_LARGEST: u32 = 1_000_000;
+    /// Schelling's model has at most `Board::CELLS_MAX` cells.
+    const SEGREGATION_LARGEST: u32 = 100_000;
 
     /// A Markdown table of the median run of each row, by agent-steps per second.
     pub(crate) fn report(&self) -> Result<String, Error> {
@@ -41,6 +43,7 @@ impl Suite {
         for workload in Workload::ALL {
             let largest = match workload {
                 Workload::Full => self.largest.min(Self::FULL_LARGEST),
+                Workload::Segregation => self.largest.min(Self::SEGREGATION_LARGEST),
                 _ => self.largest,
             };
             for agents in Self::POPULATIONS.into_iter().filter(|&agents| agents <= largest) {

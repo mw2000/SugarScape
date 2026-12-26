@@ -1036,7 +1036,7 @@ interventions = [
             .map(|line| line.split('|').map(str::trim).collect())
             .collect();
         let workloads: Vec<&str> = rows.iter().map(|row| row[1]).collect();
-        assert_eq!(workloads, ["fixed", "starving", "renewing", "full"], "{table}");
+        assert_eq!(workloads, ["fixed", "starving", "renewing", "full", "segregation"], "{table}");
         let [founders, survivors, alive] = [2, 4, 5].map(|column| rows[0][column]);
         assert!(founders == "1000" && survivors == "1000" && alive == "1000", "{table}");
         let [founders, survivors] = [2, 4].map(|column| rows[2][column].parse::<u32>());

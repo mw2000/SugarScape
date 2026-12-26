@@ -1,10 +1,13 @@
 use std::fs;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::num::NonZeroUsize;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sugarscape_classics::{Board, Move, Segregation};
 use sugarscape_engine::{Config, Credit, Government, Industry, Market, Simulation};
+use sugarscape_metrics::Metrics;
 
 use crate::telemetry::Telemetry;
 use crate::{Error, Threads};
@@ -23,10 +26,14 @@ pub(crate) enum Workload {
     /// `Full`, with half of everyone's money on deposit at the rate the bank charges firms. Not
     /// part of the suite.
     Saving,
+    /// Schelling's model, as in Mesa's example: four in five cells taken, and people move to any
+    /// empty cell unless two in five of their neighbors are like them. Not the economy.
+    Segregation,
 }
 
 impl Workload {
-    pub(crate) const ALL: [Self; 4] = [Self::Fixed, Self::Starving, Self::Renewing, Self::Full];
+    pub(crate) const ALL: [Self; 5] =
+        [Self::Fixed, Self::Starving, Self::Renewing, Self::Full, Self::Segregation];
 
     pub(crate) fn name(self) -> &'static str {
         match self {
@@ -35,6 +42,7 @@ impl Workload {
             Self::Renewing => "renewing",
             Self::Full => "full",
             Self::Saving => "saving",
+            Self::Segregation => "segregation",
         }
     }
 
@@ -42,7 +50,7 @@ impl Workload {
         let mut config = Config { width: side, height: side, agents, ..Config::default() };
         match self {
             Self::Fixed => config.wealth = Config::WEALTH_MAX,
-            Self::Starving => {}
+            Self::Starving | Self::Segregation => {}
             Self::Renewing => {
                 config.lifespan = [60, 100];
                 config.mixed_ages = true;
@@ -111,6 +119,9 @@ impl Benchmark {
     }
 
     pub(crate) fn run(&self) -> Result<Value, Error> {
+        if self.workload == Workload::Segregation {
+            return self.segregate();
+        }
         let side = Self::side(self.agents)?;
         let config = self.workload.config(self.agents, side);
         let phases = self.phases.then(Telemetry::phases);
@@ -181,6 +192,65 @@ impl Benchmark {
             "phase_ms": phases,
             // Equal for any number of threads.
             "fingerprint": fingerprint,
+        }))
+    }
+
+    /// Time Schelling's model, which has no threads and no snapshots.
+    fn segregate(&self) -> Result<Value, Error> {
+        // Four people to five cells, and as many people of each color as the board allows.
+        let cells = self.agents.checked_mul(5).ok_or("too many agents")?.div_ceil(4);
+        let side = cells.isqrt() + u32::from(cells.isqrt().pow(2) < cells);
+        // Content with at least two in five like neighbors, rounded up.
+        let demand = [1, 2, 3, 4, 5, 6, 7, 8].map(|all: u32| (2 * all).div_ceil(5));
+        let board =
+            Board { rows: side, columns: side, people: self.agents, demand, rule: Move::Random };
+        let before = Self::memory("VmRSS:");
+        let started = Instant::now();
+        let mut town = Segregation::new(board, 0)?;
+        let setup = started.elapsed();
+        let cpu = Self::cpu_seconds();
+        let (mut latencies, mut moves) = (Vec::with_capacity(self.ticks as usize), 0_u64);
+        for _ in 0..self.ticks {
+            let started = Instant::now();
+            moves += u64::from(town.step());
+            latencies.push(started.elapsed());
+        }
+        let cpu = cpu.zip(Self::cpu_seconds()).map(|(before, after)| after - before);
+        let stepped = Self::memory("VmHWM:");
+        let stepping = latencies.iter().sum::<Duration>().as_secs_f64();
+        latencies.sort_unstable();
+        let quantile = |percent: usize| {
+            latencies[(latencies.len() * percent).div_ceil(100) - 1].as_secs_f64() * 1e3
+        };
+        let (like, all) = town.surroundings().fold((0_u64, 0_u64), |(like, all), [same, other]| {
+            (like + u64::from(same), all + u64::from(same + other))
+        });
+        // Equal only between builds of one toolchain.
+        let mut hasher = DefaultHasher::new();
+        town.cells().hash(&mut hasher);
+        let per_agent = before
+            .zip(stepped)
+            .map(|(before, stepped)| stepped.saturating_sub(before) / u64::from(self.agents));
+        Ok(json!({
+            "workload": self.workload.name(),
+            "agents": self.agents,
+            "survivors": self.agents,
+            "population_peak": self.agents,
+            "cells": side * side,
+            "ticks": self.ticks,
+            "threads": 1,
+            "agent_steps": u64::from(self.agents) * u64::from(self.ticks),
+            "agent_steps_per_second": f64::from(self.agents) * f64::from(self.ticks) / stepping,
+            "ticks_per_second": f64::from(self.ticks) / stepping,
+            "tick_ms": { "p50": quantile(50), "p99": quantile(99), "max": quantile(100) },
+            "setup_ms": setup.as_secs_f64() * 1e3,
+            "moves": moves,
+            "like": Metrics::ratio(like, all),
+            "cpu_per_wall": cpu.map(|cpu| cpu / stepping),
+            "stepping_peak_rss_bytes": stepped,
+            "bytes_per_agent": per_agent,
+            "peak_rss_bytes": stepped,
+            "fingerprint": format!("{:016x}", hasher.finish()),
         }))
     }
 
