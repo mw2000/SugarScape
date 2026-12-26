@@ -21,8 +21,8 @@ reproduces it. Include that command in a bug report.
 
 Commits follow Conventional Commits: `feat(engine): add a second resource`.
 
-A tag such as `v0.2.0` starts the release workflow, which builds wheels and programs, publishes on PyPI,
-and drafts a release. PyPI must first name that workflow as a trusted publisher. Started by hand, the
+A tag such as `v0.2.0` starts the release workflow, which checks macOS, builds wheels and programs, publishes
+on PyPI, and drafts a release. PyPI must first name that workflow as a trusted publisher. Started by hand, the
 workflow only builds.
 
 Conventions for code are in [`AGENTS.md`](AGENTS.md).

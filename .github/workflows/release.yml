@@ -67,9 +67,24 @@ jobs:
           name: program-${{ matrix.os }}
           path: sugarscape-*.tar.gz
 
+  # CI covers the other systems on every push.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: pip install './crates/python[plot,parquet,rl]'
+      - run: cargo build --release --workspace --locked
+      - run: target/release/sim 1 20000 && target/release/e2e
+      - run: cp crates/python/check.py "$RUNNER_TEMP" && python "$RUNNER_TEMP/check.py" "$PWD/target/release/sugarscape"
+
   publish:
     if: github.ref_type == 'tag'
-    needs: [wheels, source, programs]
+    needs: [wheels, source, programs, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # PyPI must name this workflow and environment as a trusted publisher. No password is stored.
