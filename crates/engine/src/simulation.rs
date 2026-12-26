@@ -22,6 +22,16 @@ pub(crate) struct Seeker {
     id: u32,
     home: u32,
     vision: u32,
+    /// The cell the agent chose.
+    target: u32,
+}
+
+impl Seeker {
+    /// The cell the agent claims: home if a firm hired it.
+    fn aim(&self, employed: &[bool]) -> u32 {
+        let works = employed.get(self.slot as usize).is_some_and(|&works| works);
+        if works { self.home } else { self.target }
+    }
 }
 
 /// Every stock of goods, capital, money, and debt, by who holds it.
@@ -56,8 +66,11 @@ pub struct Simulation {
     /// Per good and cell: the units an agent can come for, while agents choose. Cells under an
     /// agent show none, and home is always at least as good as a farther cell without units.
     pub(crate) view: [Vec<u32>; 2],
-    /// Per agent slot: the cell proposed this tick.
+    /// Per agent slot: the cell proposed this tick, and once claims are settled, the cell the
+    /// agent ends on.
     pub(crate) proposals: Vec<u32>,
+    /// Per agent slot: what the agent harvested this tick, until it eats.
+    pub(crate) harvests: Vec<[u32; 2]>,
     /// Everyone in the order of the blocks of cells they live in, while agents choose. Agents who
     /// look at the same cells then do so one after another.
     pub(crate) seekers: Vec<Seeker>,
@@ -168,6 +181,7 @@ impl Simulation {
         }
         let mut simulation = Self {
             proposals: Vec::with_capacity(agents.len()),
+            harvests: Vec::with_capacity(agents.len()),
             seekers: Vec::with_capacity(agents.len()),
             blocks: Vec::new(),
             config,
@@ -391,10 +405,12 @@ impl Simulation {
                 }
             };
             self.seekers[part].iter().map(choose).collect::<Vec<_>>()
-        });
+        })
+        .collect::<Vec<_>>();
         proposals.clear();
         proposals.resize(self.agents.len(), 0);
-        for (seeker, target) in self.seekers.iter().zip(parts.flatten()) {
+        for (seeker, target) in self.seekers.iter_mut().zip(parts.into_iter().flatten()) {
+            seeker.target = target;
             proposals[seeker.slot as usize] = target;
         }
         self.proposals = proposals;
@@ -422,7 +438,7 @@ impl Simulation {
         for (slot, agent) in (0..).zip(agents.iter()) {
             let next = &mut blocks[block(agent)];
             let (id, home, vision) = (agent.id, agent.position, agent.vision);
-            seekers[*next as usize] = Seeker { slot, id, home, vision };
+            seekers[*next as usize] = Seeker { slot, id, home, vision, target: home };
             *next += 1;
         }
     }
@@ -483,22 +499,23 @@ impl Simulation {
         u32::try_from(!best & SITE).expect("a cell index")
     }
 
-    /// The best claim on each cell stands.
+    /// The best claim on each cell stands: the highest priority, then the larger identity. Claims
+    /// go by home, and the map holds the place of the leading claimant among the seekers, so that
+    /// rivals for a cell are looked up near each other.
     #[instrument(level = "trace", skip_all)]
     fn claim(&mut self) {
-        for (slot, agent) in (0_u32..).zip(&self.agents) {
-            let target = self.proposals[slot as usize];
-            if target == agent.position {
+        let draws = Draws(self.config.seed);
+        let priority =
+            |seeker: &Seeker| (draws.value(Purpose::Priority, self.tick, seeker.id), seeker.id);
+        for (place, seeker) in (0_u32..).zip(&self.seekers) {
+            let target = seeker.aim(&self.employed);
+            if target == seeker.home {
                 continue;
             }
-            let claim = self.sites[target as usize];
-            assert_ne!(claim, OCCUPIED, "an agent chose an occupied cell");
-            // Slots follow identities, so a later claimant also wins an equal priority.
-            if claim == VACANT
-                || self.draw(Purpose::Priority, agent.id)
-                    >= self.draw(Purpose::Priority, self.agents[claim as usize].id)
-            {
-                self.sites[target as usize] = slot;
+            let leader = self.sites[target as usize];
+            assert_ne!(leader, OCCUPIED, "an agent chose an occupied cell");
+            if leader == VACANT || priority(seeker) > priority(&self.seekers[leader as usize]) {
+                self.sites[target as usize] = place;
             }
         }
     }
@@ -506,26 +523,37 @@ impl Simulation {
     /// Move the winners, then harvest, metabolize, and take away the dead.
     #[instrument(level = "trace", skip_all)]
     fn settle(&mut self, next: u32, flows: &mut Flows) {
-        let Self { config, land, agents, sites, proposals, estates, employed, .. } = self;
-        assert_eq!(agents.len(), proposals.len());
+        let Self { config, land, agents, sites, seekers, proposals, harvests, estates, .. } = self;
+        let employed = &self.employed;
+        assert_eq!(agents.len(), seekers.len());
         assert!(estates.is_empty(), "the last tick settled its estates");
         let goods = config.goods();
-        let mut claims = (0_u32..).zip(proposals.iter());
-        agents.retain_mut(|agent| {
-            let (slot, &target) = claims.next().expect("one proposal per agent");
-            if sites[target as usize] == slot {
-                sites[agent.position as usize] = VACANT;
+        // By home first, where the map is: move, and harvest unless employed.
+        harvests.clear();
+        harvests.resize(agents.len(), [0; 2]);
+        for (place, seeker) in (0_u32..).zip(seekers.iter()) {
+            let (slot, target) = (seeker.slot as usize, seeker.aim(employed));
+            let mut cell = seeker.home;
+            if target != cell && sites[target as usize] == place {
+                sites[cell as usize] = VACANT;
                 sites[target as usize] = OCCUPIED;
-                agent.position = target;
+                cell = target;
             }
-            let works = employed.get(slot as usize).is_some_and(|&works| works);
+            proposals[slot] = cell;
+            if !employed.get(slot).is_some_and(|&works| works) {
+                for good in 0..goods {
+                    harvests[slot][good] = std::mem::take(&mut land[good][cell as usize]);
+                }
+            }
+        }
+        // Then by identity, where the agents are.
+        let mut arrivals = proposals.iter().zip(harvests.iter());
+        agents.retain_mut(|agent| {
+            let (&cell, harvest) = arrivals.next().expect("one arrival per agent");
+            agent.position = cell;
             let mut survives = agent.age(next) < agent.lifespan;
             for good in 0..goods {
-                let harvest = if works {
-                    0
-                } else {
-                    u64::from(std::mem::take(&mut land[good][agent.position as usize]))
-                };
+                let harvest = u64::from(harvest[good]);
                 let held = agent.wealth[good] + harvest;
                 let eaten = held.min(agent.metabolism[good].into());
                 agent.wealth[good] = held - eaten;

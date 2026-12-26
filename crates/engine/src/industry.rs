@@ -210,7 +210,6 @@ impl Simulation {
             let worker = &mut agents[slot];
             worker.earn(wage, self.config.government.is_some());
             employed[slot] = true;
-            self.proposals[slot] = worker.position;
             flows.money.wages += wage;
             flows.employed += 1;
         }
