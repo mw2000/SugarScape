@@ -734,6 +734,7 @@ dependencies = [
 name = "sugarscape-metrics"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "parquet",
  "serde",
  "sugarscape-engine",
@@ -745,6 +746,7 @@ version = "0.1.0"
 dependencies = [
  "numpy",
  "pyo3",
+ "pyo3-build-config",
  "serde",
  "serde_json",
  "sugarscape-classics",

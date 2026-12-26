@@ -116,8 +116,8 @@ tick:
 `sugarscape replay` reruns an arm from its manifest and names the first interval where a fingerprint
 differs. DST, fuzzing, E2E, and the checks of the Python package test these promises on every push. Not promised: the same history after
 a change of model version, which a change that alters any history must make; snapshots that a
-different version can read; and the last digits of floating-point statistics on another platform,
-although every count and sum behind them is an exact integer. To let others repeat a result, give the
+different version can read; and the last digits of estimates over worlds, such as intervals and
+p-values, on another platform. The tables of a study are the same files on Linux and macOS. To let others repeat a result, give the
 commit, the model version, and the experiment file or script; a study from the command line also keeps
 a manifest per arm and a record that `sugarscape validate` and `sugarscape reproduce` check. In Python, `Economy.fingerprint` hashes the whole state:
 

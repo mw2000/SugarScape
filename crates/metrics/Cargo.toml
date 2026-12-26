@@ -9,6 +9,7 @@ rust-version.workspace = true
 [dependencies]
 sugarscape-engine.workspace = true
 
+libm.workspace = true
 parquet.workspace = true
 serde = { workspace = true, features = ["derive"] }
 

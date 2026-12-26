@@ -142,7 +142,8 @@ impl Metrics {
         let mut theil = 0.0;
         for &value in values.iter().filter(|&&value| value > 0) {
             let ratio = approximate(value.into()) / mean_wealth;
-            theil += ratio * ratio.ln();
+            // The standard logarithm is the system's own, and its last digit varies between systems.
+            theil += ratio * libm::log(ratio);
         }
 
         let half = values.len() / 2;
@@ -214,7 +215,11 @@ impl Metrics {
     pub fn welfare_of(agent: &Agent) -> f64 {
         let [sugar, spice] = agent.wealth.map(|units| approximate(units.into()));
         let [a, b] = agent.metabolism.map(f64::from);
-        if b > 0.0 { ((a * sugar.ln() + b * spice.ln()) / (a + b)).exp() } else { sugar }
+        if b > 0.0 {
+            libm::exp((a * libm::log(sugar) + b * libm::log(spice)) / (a + b))
+        } else {
+            sugar
+        }
     }
 
     /// Gini coefficient of values in increasing order. Zero for nobody and for nothing.
