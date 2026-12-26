@@ -641,5 +641,25 @@ impl Scenarios {
             [timed["fingerprint"].clone(), timed["agent_steps"].clone()]
         });
         assert_eq!(histories[0], histories[1], "threads changed a history");
+
+        let table = program.succeed(&["suite", "--largest", "1000", "--runs", "1"]).stdout;
+        let rows: Vec<Vec<&str>> = table
+            .lines()
+            .filter(|line| {
+                line.starts_with("| ")
+                    && !line.starts_with("| Workload")
+                    && !line.starts_with("| ---")
+            })
+            .map(|line| line.split('|').map(str::trim).collect())
+            .collect();
+        let workloads: Vec<&str> = rows.iter().map(|row| row[1]).collect();
+        assert_eq!(workloads, ["fixed", "starving", "renewing", "full"], "{table}");
+        let [founders, survivors, alive] = [2, 4, 5].map(|column| rows[0][column]);
+        assert!(founders == "1000" && survivors == "1000" && alive == "1000", "{table}");
+        let [founders, survivors] = [2, 4].map(|column| rows[2][column].parse::<u32>());
+        assert!(
+            survivors.expect("a count") > founders.expect("a count"),
+            "nobody was born: {table}"
+        );
     }
 }

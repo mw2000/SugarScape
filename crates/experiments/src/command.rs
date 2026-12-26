@@ -7,10 +7,11 @@ use serde_json::json;
 use sugarscape_engine::{Flows, Simulation};
 use sugarscape_metrics::Metrics;
 
-use crate::benchmark::Benchmark;
+use crate::benchmark::{Benchmark, Workload};
 use crate::classic::Classic;
 use crate::comparison::Comparison;
 use crate::study::Study;
+use crate::suite::Suite;
 use crate::telemetry::Telemetry;
 use crate::{Error, Experiment, Manifest};
 
@@ -21,8 +22,11 @@ const USAGE: &str = "usage:
   sugarscape replay ARM_DIR                                 rerun and verify fingerprints
   sugarscape classic MODEL.toml [--jobs N]                  run a published model
   sugarscape inspect FILE.snapshot                          describe a saved state
-  sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases] [--full]
-                                                            time the engine, or every mechanism
+  sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases]
+                     [--workload fixed|starving|renewing|full | --full]
+                                                            time one world, in default rules
+                                                            (starving) or another workload
+  sugarscape suite [--largest N] [--runs N] [--threads N]   time every workload, 1,000 founders up
 
 Traces go to stderr as JSON lines; RUST_LOG selects them (default info).";
 
@@ -43,6 +47,7 @@ impl Runner {
             ["classic", file, "--jobs", jobs] => Self::classic(file, Some(jobs)),
             ["inspect", file] => Self::inspect(file),
             ["benchmark", options @ ..] => Self::benchmark(options),
+            ["suite", options @ ..] => Self::suite(options),
             _ => {
                 let _ = writeln!(std::io::stderr(), "{USAGE}");
                 return ExitCode::from(2);
@@ -142,7 +147,7 @@ impl Runner {
             agents: 0,
             ticks: 100,
             phases: false,
-            full: false,
+            workload: Workload::Starving,
             threads: NonZeroUsize::MIN,
         };
         while let [option, rest @ ..] = options {
@@ -152,7 +157,11 @@ impl Runner {
                     rest
                 }
                 ("--full", _) => {
-                    benchmark.full = true;
+                    benchmark.workload = Workload::Full;
+                    rest
+                }
+                ("--workload", [value, rest @ ..]) => {
+                    benchmark.workload = value.parse()?;
                     rest
                 }
                 ("--agents", [value, rest @ ..]) => {
@@ -174,5 +183,25 @@ impl Runner {
             return Err("give positive --agents and --ticks".into());
         }
         Ok(serde_json::to_string_pretty(&benchmark.run()?)?)
+    }
+
+    fn suite(mut options: &[&str]) -> Result<String, Error> {
+        let mut suite = Suite { largest: 10_000_000, runs: None, threads: NonZeroUsize::MIN };
+        while let [option, value, rest @ ..] = options {
+            match *option {
+                "--largest" => suite.largest = value.parse()?,
+                "--runs" => suite.runs = Some(value.parse()?),
+                "--threads" => suite.threads = value.parse()?,
+                _ => return Err(format!("unknown option {option}").into()),
+            }
+            options = rest;
+        }
+        if let [option, ..] = options {
+            return Err(format!("{option} needs a value").into());
+        }
+        if suite.largest < 1_000 || suite.runs == Some(0) {
+            return Err("give --largest of at least 1000 and positive --runs".into());
+        }
+        suite.report()
     }
 }

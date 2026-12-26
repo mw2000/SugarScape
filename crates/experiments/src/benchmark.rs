@@ -1,5 +1,6 @@
 use std::fs;
 use std::num::NonZeroUsize;
+use std::str::FromStr;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -8,14 +9,82 @@ use sugarscape_engine::{Config, Credit, Government, Industry, Market, Simulation
 use crate::telemetry::Telemetry;
 use crate::{Error, Threads};
 
+/// Rules of a timed world. All of them have four cells per founder and one good unless named.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Workload {
+    /// Default rules, with an endowment that outlasts any benchmark, so that nobody dies.
+    Fixed,
+    /// Default rules: about two in three founders starve, most of them early.
+    Starving,
+    /// Founders of mixed ages die of age and hunger, and have children who inherit.
+    Renewing,
+    /// Spice, barter, births, inheritance, money, government, firms, and a bank.
+    Full,
+}
+
+impl Workload {
+    pub(crate) const ALL: [Self; 4] = [Self::Fixed, Self::Starving, Self::Renewing, Self::Full];
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::Starving => "starving",
+            Self::Renewing => "renewing",
+            Self::Full => "full",
+        }
+    }
+
+    fn config(self, agents: u32, side: u32) -> Config {
+        let mut config = Config { width: side, height: side, agents, ..Config::default() };
+        match self {
+            Self::Fixed => config.wealth = Config::WEALTH_MAX,
+            Self::Starving => {}
+            Self::Renewing => {
+                config.lifespan = [60, 100];
+                config.mixed_ages = true;
+                config.fertility = Some([12, 50]);
+                config.inheritance = true;
+            }
+            Self::Full => {
+                config.spice = Some(config.metabolism);
+                config.trade = 16;
+                config.lifespan = [60, 100];
+                config.fertility = Some([12, 50]);
+                config.inheritance = true;
+                config.cash = 1_000;
+                config.market = Some(Market::default());
+                config.government = Some(Government {
+                    income_tax: vec![[0, 2_500]],
+                    transfer: Config::CASH_MAX,
+                    ..Government::default()
+                });
+                config.industry = Some(Industry {
+                    firms: (agents / 50).clamp(1, Config::FIRMS_MAX),
+                    ..Industry::default()
+                });
+                config.credit = Some(Credit::default());
+            }
+        }
+        config
+    }
+}
+
+impl FromStr for Workload {
+    type Err = Error;
+
+    fn from_str(name: &str) -> Result<Self, Error> {
+        let found = Self::ALL.into_iter().find(|workload| workload.name() == name);
+        found.ok_or_else(|| format!("unknown workload {name}").into())
+    }
+}
+
 /// Times one population in this process, so that peak memory belongs to it alone.
 pub(crate) struct Benchmark {
     pub(crate) agents: u32,
     pub(crate) ticks: u32,
     /// Break time down by phase. The instrumentation slows the run.
     pub(crate) phases: bool,
-    /// Add spice, barter, births, inheritance, money, government, firms, and a bank to the default world.
-    pub(crate) full: bool,
+    pub(crate) workload: Workload,
     /// Threads that share the work of a tick.
     pub(crate) threads: NonZeroUsize,
 }
@@ -27,29 +96,10 @@ impl Benchmark {
     pub(crate) fn run(&self) -> Result<Value, Error> {
         let cells = self.agents.checked_mul(Self::CELLS_PER_AGENT).ok_or("too many agents")?;
         let side = cells.isqrt() + u32::from(cells.isqrt().pow(2) < cells);
-        let mut config =
-            Config { width: side, height: side, agents: self.agents, ..Config::default() };
-        if self.full {
-            config.spice = Some(config.metabolism);
-            config.trade = 16;
-            config.lifespan = [60, 100];
-            config.fertility = Some([12, 50]);
-            config.inheritance = true;
-            config.cash = 1_000;
-            config.market = Some(Market::default());
-            config.government = Some(Government {
-                income_tax: vec![[0, 2_500]],
-                transfer: Config::CASH_MAX,
-                ..Government::default()
-            });
-            config.industry = Some(Industry {
-                firms: (self.agents / 50).clamp(1, Config::FIRMS_MAX),
-                ..Industry::default()
-            });
-            config.credit = Some(Credit::default());
-        }
+        let config = self.workload.config(self.agents, side);
         let phases = self.phases.then(Telemetry::phases);
 
+        let before = Self::memory("VmRSS:");
         let started = Instant::now();
         let mut simulation = Simulation::new(config)?;
         let setup = started.elapsed();
@@ -59,16 +109,19 @@ impl Benchmark {
         }
         let cpu = Self::cpu_seconds();
         let mut latencies = Vec::with_capacity(self.ticks as usize);
-        let (mut agent_steps, mut steps) = (0_u64, 0.0);
+        let (mut agent_steps, mut steps, mut population_peak) = (0_u64, 0.0, 0);
         for _ in 0..self.ticks {
             let active = u32::try_from(simulation.agents().len())?;
             agent_steps += u64::from(active);
             steps += f64::from(active);
+            population_peak = population_peak.max(active);
             let started = Instant::now();
             simulation.act(0, &[], &Threads(self.threads))?;
             latencies.push(started.elapsed());
         }
         let cpu = cpu.zip(Self::cpu_seconds()).map(|(before, after)| after - before);
+        population_peak = population_peak.max(u32::try_from(simulation.agents().len())?);
+        let stepped = Self::memory("VmHWM:");
         let phases = phases.map(|phases| phases.milliseconds());
         let stepping = latencies.iter().sum::<Duration>().as_secs_f64();
         latencies.sort_unstable();
@@ -84,10 +137,16 @@ impl Benchmark {
         let restoring = started.elapsed();
         let fingerprint = simulation.fingerprint();
         assert_eq!(restored.fingerprint(), fingerprint);
+        // The world's own memory, without the program's, over the most agents it ever held.
+        let per_agent = before.zip(stepped).map(|(before, stepped)| {
+            stepped.saturating_sub(before) / u64::from(population_peak.max(1))
+        });
 
         Ok(json!({
+            "workload": self.workload.name(),
             "agents": self.agents,
             "survivors": simulation.agents().len(),
+            "population_peak": population_peak,
             "cells": side * side,
             "ticks": self.ticks,
             "threads": self.threads,
@@ -100,7 +159,9 @@ impl Benchmark {
             "restore_ms": restoring.as_secs_f64() * 1e3,
             "snapshot_bytes": snapshot.len(),
             "cpu_per_wall": cpu.map(|cpu| cpu / stepping),
-            "peak_rss_bytes": Self::peak_bytes(),
+            "stepping_peak_rss_bytes": stepped,
+            "bytes_per_agent": per_agent,
+            "peak_rss_bytes": Self::memory("VmHWM:"),
             "phase_ms": phases,
             // Equal for any number of threads.
             "fingerprint": fingerprint,
@@ -117,10 +178,10 @@ impl Benchmark {
         Some(ticks / 100.0)
     }
 
-    /// Peak resident memory, where Linux reports it.
-    fn peak_bytes() -> Option<u64> {
+    /// Resident memory now (`VmRSS:`) or at its peak so far (`VmHWM:`), where Linux reports it.
+    fn memory(field: &str) -> Option<u64> {
         let text = fs::read_to_string("/proc/self/status").ok()?;
-        let line = text.lines().find_map(|line| line.strip_prefix("VmHWM:"))?;
+        let line = text.lines().find_map(|line| line.strip_prefix(field))?;
         Some(line.split_whitespace().next()?.parse::<u64>().ok()? * 1024)
     }
 }

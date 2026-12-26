@@ -21,6 +21,8 @@ mod sample;
 
 mod study;
 
+mod suite;
+
 mod telemetry;
 
 mod threads;
