@@ -11,7 +11,7 @@ from stable_baselines3.common.vec_env import VecNormalize
 
 from sugarscape import ForagerEnv, Worlds
 
-WORLD = {"width": 30, "height": 30, "agents": 144, "spice": [1, 4]}
+WORLD = {"width": 30, "height": 30, "agents": 144, "spice": [1, 4], "ties": "index"}
 TICKS = 200
 EVALUATION = range(2_000_000, 2_000_400)
 STUDENT_T = 1.966  # 95%, 399 degrees of freedom

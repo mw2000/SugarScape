@@ -12,6 +12,16 @@ pub enum Landscape {
     Scattered,
 }
 
+/// Who wins among cells that are equally good and equally near.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Ties {
+    /// A draw, for each agent and tick anew.
+    Random,
+    /// The lowest index. This pushes everyone toward the first cells of the map.
+    Index,
+}
+
 /// Everything that determines a history, apart from the shocks.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
@@ -59,6 +69,8 @@ pub struct Config {
     pub torus: bool,
     /// Arrangement of capacities.
     pub landscape: Landscape,
+    /// How agents choose among equally good cells.
+    pub ties: Ties,
     /// Key of every random draw.
     pub seed: u64,
 }
@@ -87,6 +99,7 @@ impl Default for Config {
             credit: None,
             torus: true,
             landscape: Landscape::Peaks,
+            ties: Ties::Random,
             seed: 0,
         }
     }

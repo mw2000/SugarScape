@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 use sugarscape_engine::{
-    Auction, Config, Credit, Franchise, Government, Industry, Landscape, Market, Vote,
+    Auction, Config, Credit, Franchise, Government, Industry, Landscape, Market, Ties, Vote,
 };
 
 /// Input generator, independent of the engine's randomness.
@@ -90,6 +90,7 @@ impl Case {
             landscape: [Landscape::Peaks, Landscape::Scattered][random.below(2) as usize],
             seed,
             mixed_ages: random.below(2) == 1,
+            ties: if random.below(3) == 0 { Ties::Index } else { Ties::Random },
         };
         Self { config, shocks: Vec::new(), input: Value::Null }
     }

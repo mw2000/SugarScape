@@ -7,7 +7,7 @@ use crate::family::Estate;
 use crate::market::{Book, Order};
 use crate::terrain::Terrain;
 use crate::workers::split;
-use crate::{Action, Agent, Alone, Bank, Basket, Config, Error, Firm, Flows, Workers};
+use crate::{Action, Agent, Alone, Bank, Basket, Config, Error, Firm, Flows, Ties, Workers};
 
 /// Nobody stands on the cell and nobody has claimed it.
 pub(crate) const VACANT: u32 = u32::MAX;
@@ -374,39 +374,55 @@ impl Simulation {
         self.proposals = proposals;
     }
 
+    /// The place of each direction in this agent's order for this tick, or the same for all.
+    fn turns_of_directions(&self, id: u32) -> [u64; 4] {
+        if self.config.ties == Ties::Index {
+            return [0; 4];
+        }
+        let draw = self.draw(Purpose::Direction, id);
+        let lots = [0, 1, 2, 3].map(|direction| (draw >> (16 * direction) & 0xffff, direction));
+        lots.map(|lot| lots.iter().map(|other| u64::from(*other < lot)).sum())
+    }
+
     /// The cell the rule picks among home and the visible free cells.
     fn choose(&self, agent: &Agent) -> u32 {
         const SITE_BITS: u32 = Config::CELLS_MAX.ilog2();
-        const ORDER_BITS: u32 = SITE_BITS + Config::VISION_MAX.ilog2() + 1;
+        const TURN_BITS: u32 = SITE_BITS + 2;
+        const ORDER_BITS: u32 = TURN_BITS + Config::VISION_MAX.ilog2() + 1;
         const ORDER: u64 = (1 << ORDER_BITS) - 1;
         const SITE: u64 = (1 << SITE_BITS) - 1;
         const { assert!(ORDER_BITS + Config::CAPACITY_MAX.ilog2() < u64::BITS) };
-        // Nearer cells and then lower indexes break ties. Flipping the bits turns the order round.
-        let order =
-            |distance: u32, site: u32| ORDER ^ (u64::from(distance) << SITE_BITS | u64::from(site));
+        // Nearer cells, then earlier directions, and then lower indexes break ties. Flipping the
+        // bits turns the order round.
+        let turns = self.turns_of_directions(agent.id);
+        let order = |direction: u32, distance: u32, site: u32| {
+            let turn = turns[direction as usize] << SITE_BITS;
+            ORDER ^ (u64::from(distance) << TURN_BITS | turn | u64::from(site))
+        };
         let home = agent.position;
         // Folding keeps the four rays four plain loops. Pulling cells one by one is much slower.
         let sight = self.config.sight(home, agent.vision);
         let best = if self.config.spice.is_none() {
             // One number compares without branches.
-            let score = |units: &[Vec<u32>; 2], distance, site| {
-                u64::from(units[0][site as usize]) << ORDER_BITS | order(distance, site)
+            let score = |units: &[Vec<u32>; 2], direction, distance, site| {
+                u64::from(units[0][site as usize]) << ORDER_BITS | order(direction, distance, site)
             };
-            sight.fold(score(&self.land, 0, home), |best, (_, distance, site)| {
-                best.max(score(&self.view, distance, site))
+            sight.fold(score(&self.land, 0, 0, home), |best, (direction, distance, site)| {
+                best.max(score(&self.view, direction, distance, site))
             })
         } else {
             // A unit is worth its metabolism over the stock: the marginal rate of substitution.
             let weights = [0, 1].map(|good| {
                 u128::from(agent.metabolism[good]) * u128::from(agent.wealth[1 - good])
             });
-            let score = |units: &[Vec<u32>; 2], distance, site| {
+            let score = |units: &[Vec<u32>; 2], direction, distance, site| {
                 let [sugar, spice] =
                     [0, 1].map(|good| weights[good] * u128::from(units[good][site as usize]));
-                (sugar + spice, order(distance, site))
+                (sugar + spice, order(direction, distance, site))
             };
-            let best = sight.fold(score(&self.land, 0, home), |best, (_, distance, site)| {
-                best.max(score(&self.view, distance, site))
+            let first = score(&self.land, 0, 0, home);
+            let best = sight.fold(first, |best, (direction, distance, site)| {
+                best.max(score(&self.view, direction, distance, site))
             });
             best.1
         };

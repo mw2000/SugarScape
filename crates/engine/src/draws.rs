@@ -49,6 +49,10 @@ pub enum Purpose {
     Design = 23,
     /// Which samples a bootstrap resample takes.
     Bootstrap = 24,
+    /// Precedence among directions with equally good cells, 16 bits for each.
+    Direction = 25,
+    /// Precedence among equally good cells for a newborn. The entity is the cell.
+    Cradle = 26,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

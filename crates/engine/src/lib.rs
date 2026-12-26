@@ -9,7 +9,7 @@ pub use bank::{Bank, Credit};
 mod barter;
 
 mod config;
-pub use config::{Config, Landscape};
+pub use config::{Config, Landscape, Ties};
 
 mod draws;
 pub use draws::{Draws, Purpose};

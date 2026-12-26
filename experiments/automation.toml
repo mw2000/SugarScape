@@ -8,6 +8,7 @@ seed = 1
 replications = 30
 
 [world]
+ties = "index"
 spice = [1, 4]
 lifespan = [60, 100]
 fertility = [12, 50]

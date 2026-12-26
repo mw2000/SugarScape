@@ -35,6 +35,7 @@ WORLD = {
     "height": 40,
     "agents": 256,
     "spice": [1, 4],
+    "ties": "index",
     "lifespan": [60, 100],
     "fertility": [12, 50],
     "inheritance": True,

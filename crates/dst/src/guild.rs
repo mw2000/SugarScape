@@ -15,7 +15,7 @@ impl Oracle {
     ) -> BTreeSet<u32> {
         let mut asks = BTreeMap::new();
         for agent in self.agents.values() {
-            if let Some(wage) = self.least_wage(agent) {
+            if let Some(wage) = self.least_wage(agent, engine) {
                 let draw = engine.draw(Purpose::Labor, agent.id);
                 asks.insert((wage, (u64::MAX - draw, u32::MAX - agent.id)), agent.id);
             }
@@ -80,14 +80,14 @@ impl Oracle {
     }
 
     /// The harvest an agent gives up, in money, by trying every wage.
-    fn least_wage(&self, agent: &Agent) -> Option<u64> {
+    fn least_wage(&self, agent: &Agent, engine: &Simulation) -> Option<u64> {
         let action = self.actions.get(&agent.id).copied().unwrap_or_default();
         let hungry = |&good: &usize| agent.wealth[good] < u64::from(agent.metabolism[good]) + 1;
         if action.path.is_some() || self.goods.iter().any(hungry) {
             return None;
         }
         let occupied = self.agents.values().map(|agent| agent.position).collect();
-        let site = self.choose(agent, &occupied) as usize;
+        let site = self.choose(agent, &occupied, engine) as usize;
         let thrift = action.thrift.or(self.config.market.map(|market| market.thrift));
         let mut least = 0;
         for &good in &self.goods {

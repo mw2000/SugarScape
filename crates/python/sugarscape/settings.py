@@ -101,6 +101,7 @@ class World(TypedDict, total=False):
     - `agents`: founders, at most one per cell.
     - `capacity`, `regrowth`: units of each good at a peak, and grown per cell and tick.
     - `landscape`: "peaks", or "scattered" for the same cells in random places.
+    - `ties`: who wins among equally good cells: "random", or "index" for the first on the map.
     - `wealth`: units of each good per founder, and the price of a child to its parents.
     - `vision`, `metabolism`, `lifespan`: ranges of traits.
     - `mixed_ages`: whether founders start at any age below their lifespan, and not as newborns.
@@ -118,6 +119,7 @@ class World(TypedDict, total=False):
     capacity: int
     regrowth: int
     landscape: Literal["peaks", "scattered"]
+    ties: Literal["random", "index"]
     wealth: int
     vision: list[int]
     metabolism: list[int]

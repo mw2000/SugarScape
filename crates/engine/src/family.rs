@@ -4,7 +4,7 @@ use tracing::instrument;
 
 use crate::draws::Purpose;
 use crate::simulation::VACANT;
-use crate::{Agent, Basket, Flows, Government, Money, Origin, Simulation};
+use crate::{Agent, Basket, Flows, Government, Money, Origin, Simulation, Ties};
 
 /// What a dead agent leaves until its heirs are paid.
 #[derive(Clone, Copy, Debug)]
@@ -112,7 +112,7 @@ impl Simulation {
                 .neighbors(position)
                 .chain(self.config.neighbors(self.agents[partner as usize].position))
                 .filter(|&cell| self.sites[cell as usize] == VACANT)
-                .max_by_key(|&cell| (self.riches(cell), Reverse(cell)));
+                .max_by_key(|&cell| (self.riches(cell), self.precedence(cell), Reverse(cell)));
             if let Some(cradle) = cradle {
                 self.deliver([slot, partner], cradle, next, flows);
             }
@@ -133,6 +133,14 @@ impl Simulation {
     fn riches(&self, cell: u32) -> u64 {
         let on = |land: &Vec<u32>| land.get(cell as usize).map_or(0, |&units| u64::from(units));
         self.land.iter().map(on).sum()
+    }
+
+    /// Decides between cells with as many goods.
+    fn precedence(&self, cell: u32) -> u64 {
+        match self.config.ties {
+            Ties::Random => self.draw(Purpose::Cradle, cell),
+            Ties::Index => 0,
+        }
     }
 
     fn deliver(&mut self, slots: [u32; 2], position: u32, next: u32, flows: &mut Flows) {

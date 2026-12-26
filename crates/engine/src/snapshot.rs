@@ -4,14 +4,14 @@ use crate::simulation::State;
 use crate::terrain::Terrain;
 use crate::{
     Agent, Auction, Bank, Config, Credit, Error, Firm, Franchise, Government, Industry, Landscape,
-    Market, Origin, Simulation, Vote,
+    Market, Origin, Simulation, Ties, Vote,
 };
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 /// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
-const SETTINGS: usize = 49 + 2 * Government::BRACKETS_MAX;
+const SETTINGS: usize = 50 + 2 * Government::BRACKETS_MAX;
 /// Magic, version, settings, the seed, tick, identities, population, number of firms, treasury,
 /// the bank's two sides, and two prices.
 const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 4 * 4 + 5 * 8;
@@ -327,7 +327,7 @@ impl Simulation {
             [credit.reserve, credit.leverage, credit.interest, credit.collateral]
         }));
         put(&[u32::from(config.torus), u32::from(config.landscape == Landscape::Scattered)]);
-        put(&[u32::from(config.mixed_ages)]);
+        put(&[u32::from(config.mixed_ages), u32::from(config.ties == Ties::Index)]);
         assert!(slots.next().is_none(), "every slot is used");
         settings
     }
@@ -518,6 +518,7 @@ impl Reader<'_> {
             torus: self.flag()?,
             landscape: if self.flag()? { Landscape::Scattered } else { Landscape::Peaks },
             mixed_ages: self.flag()?,
+            ties: if self.flag()? { Ties::Index } else { Ties::Random },
             seed: self.u64()?,
         })
     }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sugarscape_engine::{
-    Action, Agent, Bank, Config, Firm, Flows, Government, Origin, Purpose, Simulation,
+    Action, Agent, Bank, Config, Firm, Flows, Government, Origin, Purpose, Simulation, Ties,
 };
 
 /// The rules of `ARCHITECTURE.md`, written for obviousness: coordinates, maps, and full scans.
@@ -159,7 +159,7 @@ impl Oracle {
                     assert!(path == 0 || !occupied.contains(&cell), "an illegal path");
                     cell
                 }
-                None => self.choose(agent, &occupied),
+                None => self.choose(agent, &occupied, engine),
             };
             if target != agent.position {
                 contests.entry(target).or_default().push(agent.id);
@@ -384,7 +384,10 @@ impl Oracle {
                 .rev()
                 .filter(|&cell| self.adjacent(home, cell) || self.adjacent(other_home, cell))
                 .filter(|cell| !taken.contains(cell))
-                .max_by_key(|&cell| units(cell));
+                .max_by_key(|&cell| match self.config.ties {
+                    Ties::Random => (units(cell), engine.draw(Purpose::Cradle, cell)),
+                    Ties::Index => (units(cell), 0),
+                });
             let Some(position) = cradle else { continue };
 
             let couple = [self.agents[&first], self.agents[&second]];
@@ -451,7 +454,12 @@ impl Oracle {
     }
 
     /// Scan the whole map for cells in sight and rank them.
-    pub(crate) fn choose(&self, agent: &Agent, occupied: &BTreeSet<u32>) -> u32 {
+    pub(crate) fn choose(
+        &self,
+        agent: &Agent,
+        occupied: &BTreeSet<u32>,
+        engine: &Simulation,
+    ) -> u32 {
         let width = self.config.width;
         let (x, y) = (agent.position % width, agent.position / width);
         // With two goods, a unit counts by the agent's marginal rate of substitution.
@@ -479,11 +487,39 @@ impl Oracle {
                 };
                 let free = site == agent.position || !occupied.contains(&site);
                 let seen = distance <= agent.vision && free;
-                seen.then(|| (u64::MAX - value(site), distance, site))
+                let turn = self.turn(agent, [column, row], distance, engine);
+                seen.then(|| (u64::MAX - value(site), distance, turn, site))
             })
             .collect();
         ranked.sort_unstable();
-        ranked[0].2
+        ranked[0].3
+    }
+
+    /// The best lot among the directions in which an agent sees a cell at this distance: west,
+    /// east, north, and south have two bytes of its draw each, and the lowest goes first.
+    fn turn(&self, agent: &Agent, cell: [u32; 2], distance: u32, engine: &Simulation) -> [u16; 2] {
+        if self.config.ties == Ties::Index || distance == 0 {
+            return [0; 2];
+        }
+        let sides = [self.config.width, self.config.height];
+        let home = [agent.position % sides[0], agent.position / sides[0]];
+        let bytes = engine.draw(Purpose::Direction, agent.id).to_le_bytes();
+        let mut best = [u16::MAX; 2];
+        for direction in 0..4_u16 {
+            let axis = usize::from(direction / 2);
+            let (from, to) = if direction % 2 == 0 {
+                (cell[axis], home[axis])
+            } else {
+                (home[axis], cell[axis])
+            };
+            let ahead = (to + sides[axis] - from) % sides[axis];
+            let is_reached = from <= to || self.config.torus;
+            if cell[1 - axis] == home[1 - axis] && ahead == distance && is_reached {
+                let at = 2 * usize::from(direction);
+                best = best.min([u16::from_le_bytes([bytes[at], bytes[at + 1]]), direction]);
+            }
+        }
+        best
     }
 
     /// Whether two cells touch along an edge.

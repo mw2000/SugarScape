@@ -6,6 +6,7 @@ seed = 1
 replications = 30
 
 [world]
+ties = "index"
 lifespan = [60, 100]
 fertility = [12, 50]
 

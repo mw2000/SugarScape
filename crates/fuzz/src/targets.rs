@@ -1,6 +1,8 @@
 use serde_json::json;
 use sugarscape_dst::{Case, Random};
-use sugarscape_engine::{Action, Alone, Config, Franchise, Government, Origin, Simulation, Vote};
+use sugarscape_engine::{
+    Action, Alone, Config, Franchise, Government, Origin, Simulation, Ties, Vote,
+};
 use sugarscape_experiments::Experiment;
 
 /// Inputs that arrive from outside the program.
@@ -42,7 +44,7 @@ impl Targets {
     /// Size of an agent in a snapshot.
     const AGENT_BYTES: usize = 76;
     /// Size of everything before the land.
-    const HEADER_BYTES: usize = 328;
+    const HEADER_BYTES: usize = 336;
     /// Size of a firm in a snapshot.
     const FIRM_BYTES: usize = 48;
     const CORPUS: [&str; 13] = [
@@ -168,6 +170,7 @@ impl Targets {
         config.industry = config.industry.filter(|_| is_kept());
         config.credit = config.credit.filter(|_| is_kept());
         config.mixed_ages ^= !is_kept();
+        config.ties = if is_kept() { config.ties } else { Ties::Index };
     }
 
     fn snapshot(case: &mut Case, random: &mut Random) {
