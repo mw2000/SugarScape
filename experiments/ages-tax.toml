@@ -1,0 +1,48 @@
+# Do the effects of a tax-funded basic income depend on founders who are all newborn? As in ubi.toml, but
+# people can have children up to age 100 and not 50. Otherwise societies with founders of mixed ages die
+# out, because too many of them are too old for children: the last two arms show it.
+version = 1
+name = "ages-tax"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 100]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+government = { transfer = 200000 }
+
+[[arms]]
+name = "newborn-untaxed"
+
+[[arms]]
+name = "newborn-25"
+world = { "government.income_tax" = [[0, 2500]] }
+
+[[arms]]
+name = "newborn-50"
+world = { "government.income_tax" = [[0, 5000]] }
+
+[[arms]]
+name = "mixed-untaxed"
+world = { mixed_ages = true }
+
+[[arms]]
+name = "mixed-25"
+world = { mixed_ages = true, "government.income_tax" = [[0, 2500]] }
+
+[[arms]]
+name = "mixed-50"
+world = { mixed_ages = true, "government.income_tax" = [[0, 5000]] }
+
+[[arms]]
+name = "newborn-short"
+world = { fertility = [12, 50] }
+
+[[arms]]
+name = "mixed-short"
+world = { fertility = [12, 50], mixed_ages = true }

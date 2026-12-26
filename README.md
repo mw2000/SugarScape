@@ -82,8 +82,8 @@ Not started: public goods, credit between agents, and several jurisdictions.
 [`ROADMAP.md`](ROADMAP.md) lists what each must prove before it is accepted.
 
 Other limits: agents decide only where to go, how much to value money, and what
-to demand on a sale, and barter and have children by rule; all founders start
-at age zero, nobody replaces the dead in a world without births, and the
+to demand on a sale, and barter and have children by rule; founders start
+at age zero unless `mixed_ages` is set, nobody replaces the dead in a world without births, and the
 auctions ignore distance. Firms follow simple rules, cannot merge or borrow to
 invest, and make the same goods as the land.
 

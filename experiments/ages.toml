@@ -1,0 +1,25 @@
+# Do the effects of inheritance depend on founders who are all newborn, and so die at about the same time?
+version = 1
+name = "ages"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+lifespan = [60, 100]
+fertility = [12, 50]
+
+[[arms]]
+name = "newborn-destroyed"
+
+[[arms]]
+name = "newborn-inherited"
+world = { inheritance = true }
+
+[[arms]]
+name = "mixed-destroyed"
+world = { mixed_ages = true }
+
+[[arms]]
+name = "mixed-inherited"
+world = { mixed_ages = true, inheritance = true }

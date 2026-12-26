@@ -234,6 +234,39 @@ All pay out what they collect.
 equal, now also for a society that is past the loss of its founders, and with no world extinct. The
 reason given there applies here too and is equally untested.
 
+## Starting ages: `ages.toml` and `ages-tax.toml`
+
+**Question.** Founders are all newborn, so their generation dies at about the same time. Do the
+results above depend on that?
+
+**Expectation.** The swings in the first few hundred ticks do, and the comparisons at tick 500 do not.
+
+**Design.** With `mixed_ages` each founder starts at any age below their lifespan. `ages.toml`
+repeats the inheritance study with both kinds of founders. `ages-tax.toml` does so for the basic
+income, but in a world where people can have children until 100 and not only until 50, because in the
+original world societies with mixed ages do not survive. That change was chosen on seeds 101 to 106.
+
+| Effect | Founders | Survivors | Gini, goods | Gini, cash |
+| --- | --- | ---: | ---: | ---: |
+| inheritance | newborn | +382.0 ± 11.8 | +0.192 ± 0.019 | |
+| inheritance | mixed | +379.7 ± 13.3 | +0.184 ± 0.014 | |
+| tax of 25% | newborn | -9.4 ± 13.0 | +0.005 ± 0.003 | +0.013 ± 0.003 |
+| tax of 25% | mixed | +2.8 ± 9.4 | +0.009 ± 0.003 | +0.017 ± 0.003 |
+| tax of 50% | newborn | -7.2 ± 10.7 | +0.015 ± 0.003 | +0.033 ± 0.003 |
+| tax of 50% | mixed | +5.0 ± 9.2 | +0.016 ± 0.003 | +0.034 ± 0.003 |
+
+**Result.** Both findings hold. Inheritance raises inequality and population by as much, and a tax on
+revenue leaves goods and cash less equal although all of it is paid back.
+
+**What does depend on it is survival.** In the original world of `ubi.toml`, 27 of 30 societies with mixed
+ages die out, and none with newborn founders. Many founders are then past 50 and have no
+children, while the others are too few after the famine of the first ticks. More founders do not
+help: in a pilot with 1,800 instead of 400, five of six died out. The studies of taxes, funding, credit,
+automation, competition and governance all start from newborn founders with children until 50, so they
+describe societies that got through a bottleneck which a more ordinary population would not have survived. By
+tick 250 ages are spread evenly, so `reform.toml`, which changes the tax only then, does not
+depend on the start in that way. The studies of firms have not been repeated with mixed ages.
+
 ## Credit: `credit.toml`
 
 **Question.** What does a bank add when firms cannot pay wages out of their own
