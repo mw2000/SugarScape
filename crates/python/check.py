@@ -247,6 +247,12 @@ def economy() -> None:
     often = world.history(["gini", "population"]).set_index("tick").loc[seldom["tick"]]
     pd.testing.assert_frame_equal(seldom, often.reset_index())
     assert list(world.history().columns) == METRICS
+    # A world shows what its mechanisms give a meaning, and the rest on request.
+    forager = Economy(seed=5, **FORAGING).run(3)
+    shown = list(forager.history().columns)
+    assert shown == forager.metrics and "gini" in shown and "death_rate" in shown, shown
+    assert not {"birth_rate", "sugar_price", "spice_harvested", "treasury"} & set(shown), shown
+    assert (forager.history(["birth_rate"])["birth_rate"] == 0).all()
 
     refuses(Economy, agnets=1)
     refuses(Economy, seed=-1)

@@ -98,6 +98,11 @@ impl PyEconomy {
         Ok(())
     }
 
+    /// Names of the metrics that this world gives a meaning.
+    fn meaningful(&self) -> Vec<&'static str> {
+        Metrics::meaningful(self.simulation.config())
+    }
+
     /// Observations so far, as named arrays.
     fn observations<'py>(
         &self,
@@ -292,6 +297,15 @@ pub(crate) fn sample<'py>(
     table.set_item("seed", seeds.into_pyarray(py))?;
     table.update(columns(py, &names, &rows)?.as_mapping())?;
     Ok((experiment.arms.into_iter().map(|arm| arm.name).collect(), table))
+}
+
+/// Names of the metrics that any arm of an experiment, given as JSON, gives a meaning.
+#[pyfunction]
+pub(crate) fn meaningful(design: &str) -> PyResult<Vec<&'static str>> {
+    let experiment = Experiment::parse_json(design).map_err(refuse)?;
+    let each: Vec<_> = experiment.arms.iter().map(|arm| Metrics::meaningful(&arm.config)).collect();
+    let any = |name: &&str| each.iter().any(|names| names.contains(name));
+    Ok(Metrics::names().into_iter().filter(any).collect())
 }
 
 /// Mean, half the width of its 95% Student t interval, for independent values. Nothing for fewer

@@ -71,7 +71,7 @@ shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
 "#;
 
 impl Scenarios {
-    const ALL: [(&str, fn()); 10] = [
+    const ALL: [(&str, fn()); 11] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
@@ -80,6 +80,7 @@ impl Scenarios {
         ("sweep", Self::sweep_covers_every_combination),
         ("refusals", Self::bad_input_is_refused_without_traces),
         ("statistics", Self::statistics_match_hand_calculations),
+        ("indicators", Self::indicators_match_hand_calculations),
         ("classics", Self::published_models_agree_with_theory),
         ("tracing", Self::traces_and_benchmarks_are_structured),
     ];
@@ -427,9 +428,9 @@ impl Scenarios {
         assert!(refused.stderr.contains("checksum mismatch"));
     }
 
-    fn statistics_match_hand_calculations() {
-        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} is not {b}");
-        let person = |sugar: u64| Agent {
+    /// Someone of age one at tick one, with some sugar and nothing else.
+    fn person(sugar: u64) -> Agent {
+        Agent {
             id: 0,
             position: 0,
             vision: 1,
@@ -440,11 +441,21 @@ impl Scenarios {
             cash: 0,
             income: 0,
             origin: None,
-        };
-        let measure = |wealth: &[u64]| {
-            let agents: Vec<_> = wealth.iter().copied().map(person).collect();
-            Metrics::measure(1, &agents, [0; 2], &Flows::default())
-        };
+        }
+    }
+
+    /// Statistics of people who hold only sugar, in a tick when nothing moved.
+    fn measure(wealth: &[u64]) -> Metrics {
+        let agents: Vec<_> = wealth.iter().copied().map(Self::person).collect();
+        Metrics::measure(1, &agents, [0; 2], &Flows::default())
+    }
+
+    fn close(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-9, "{a} is not {b}");
+    }
+
+    fn statistics_match_hand_calculations() {
+        let (close, person, measure) = (Self::close, Self::person, Self::measure);
 
         // Sorted 0 1 3 8: mean 3, median 2, pair differences 1+3+8+2+7+5 = 26 over 4 * 12.
         let row = measure(&[8, 0, 3, 1]);
@@ -518,6 +529,52 @@ impl Scenarios {
         let paired = Paired::estimate(&many).expect("many pairs");
         let error = (50.0 * 51.0 / 101.0 / 100.0 / 101.0_f64).sqrt();
         assert!((paired.margin / error - 1.98397).abs() < 1e-4);
+    }
+
+    fn indicators_match_hand_calculations() {
+        let (close, person, measure) = (Self::close, Self::person, Self::measure);
+        let row = measure(&[8, 0, 3, 1]);
+        // The richest tenth of four people is 0.4 of the one with 8, and the hundredth 0.04 of him.
+        close(row.top_tenth_share, 0.4 * 8.0 / 12.0);
+        close(row.top_hundredth_share, 0.04 * 8.0 / 12.0);
+        // Of 1 to 15, the tenth is the one with 15 and half the one with 14, out of 120.
+        let row = measure(&(1..=15).collect::<Vec<_>>());
+        close(row.top_tenth_share, 22.0 / 120.0);
+        close(row.top_hundredth_share, 0.15 * 15.0 / 120.0);
+        let row = measure(&(0..200).map(|i| u64::from(i >= 198) * 7).collect::<Vec<_>>());
+        close(row.top_hundredth_share, 1.0);
+        close(row.top_tenth_share, 1.0);
+
+        // Two born and one dead among four survivors: three started the tick. One is 71 ticks old.
+        let flows = Flows { births: 2, deaths: 1, ..Flows::default() };
+        let mut aged: Vec<_> = [1, 2, 3, 4].map(person).into();
+        aged[2].born = -70;
+        let row = Metrics::measure(1, &aged, [0; 2], &flows);
+        close(row.birth_rate, 2.0 / 3.0);
+        close(row.death_rate, 1.0 / 3.0);
+        close(row.elderly_share, 0.25);
+        // Exactly 65 counts, 64 does not.
+        let elderly = i32::try_from(Metrics::ELDERLY_AGE).expect("small");
+        aged[2].born = 1 - elderly;
+        close(Metrics::measure(1, &aged, [0; 2], &flows).elderly_share, 0.25);
+        aged[2].born += 1;
+        close(Metrics::measure(1, &aged, [0; 2], &flows).elderly_share, 0.0);
+
+        // A world without births or a market gives neither a birth rate nor prices a meaning.
+        let plain = Metrics::meaningful(&Config::default());
+        assert!(plain.contains(&"gini") && plain.contains(&"death_rate"), "{plain:?}");
+        let absent = ["birth_rate", "births", "sugar_price", "spice_harvested", "treasury", "debt"];
+        assert!(absent.iter().all(|name| !plain.contains(name)), "{plain:?}");
+        let fertile = Config { fertility: Some([2, 9]), ..Config::default() };
+        assert!(Metrics::meaningful(&fertile).contains(&"birth_rate"));
+        assert!(Metrics::names().len() > plain.len());
+
+        let nothing = [measure(&[0, 0])];
+        let shares = Metrics::column("top_tenth_share", &nothing);
+        assert!(
+            matches!(shares, Some(Values::Reals(none)) if none[0].is_nan()),
+            "no share of nothing"
+        );
     }
 
     fn published_models_agree_with_theory() {

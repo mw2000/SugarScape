@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use sugarscape_engine::{Action, Alone, Config, Franchise, Government, Simulation, Vote, Workers};
 
-use crate::{Case, Oracle, Random};
+use sugarscape_metrics::Metrics;
+
+use crate::{Case, Census, Oracle, Random};
 
 /// Workers that never help, but take the parts in the least convenient order.
 struct Shards(usize);
@@ -59,6 +61,7 @@ impl Scenario {
             let flows = simulation.act(shock, &actions, &Alone).expect("legal actions");
             assert_eq!(flows, expected, "flows at tick {tick}");
             oracle.compare(&simulation);
+            Census::check(&simulation, &flows, &Metrics::observe(&simulation, &flows));
             // The second engine also cuts its work into parts, and finishes the last part first.
             let shards = Shards(random.within(1, 7) as usize);
             let resumed_flows = resumed.act(shock, &actions, &shards);

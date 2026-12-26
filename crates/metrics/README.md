@@ -22,13 +22,27 @@ For sorted survivor holdings `x_1 <= ... <= x_n` with sum `T` and mean `m`:
 - `persistence` is Spearman's rank correlation, over agents with parents, between the wealth of
   both parents at the birth and the agent's wealth now. High means low mobility. It is not
   adjusted for age, and is zero when either side is constant.
-- `death_rate` is the tick's deaths over the population that started the tick.
+- `death_rate` is the tick's deaths over the population that started the tick, and `birth_rate` its
+  births over the same population: survivors plus deaths minus births, at least one. Both are per
+  person and tick; public crude rates are per thousand people and year.
+- `top_tenth_share` and `top_hundredth_share` are `1 - L(0.9)` and `1 - L(0.99)` on the Lorenz curve
+  of holdings: what the richest `n / 10` or `n / 100` people hold, over `T`. When that is not a whole
+  number of people, the richest person outside counts with the fraction that is left, so the shares
+  are exact for any `n` and never below 1/10 and 1/100. They do not exist when nobody holds anything.
+- `elderly_share` is the fraction of survivors at least 65 ticks old, the threshold of public
+  statistics on ages when a tick is read as a year.
 
 Sums and differences are exact integers; only the final ratios are floating
 point. In files an empty population reports zeros, which are not a distribution, so
 `population` must be read beside every inequality figure. `Metrics::column`, and so Python, marks
 such statistics as not a number. The dead leave the
-sample: falling inequality can mean that the poor died.
+sample: falling inequality can mean that the poor died. Holdings are never negative, unlike the net
+worth of real households, so the shares of the poor are bounded below by zero.
+
+`Metrics::meaningful` names the columns that a world's settings give a meaning: no births or birth
+rate without fertility, no prices without a market, no taxes without a government, no wages without
+firms, no debt without a bank, no spice without spice. Python shows only those unless asked for
+others. Files keep every column, at zero, so that all files share one layout.
 
 `Paired` estimates a mean difference over matched runs with a 95% Student t
 interval. It assumes independent pairs and does not correct for looking at

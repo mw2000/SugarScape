@@ -9,6 +9,8 @@ use parquet::file::properties::WriterProperties;
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::parser::parse_message_type;
 
+use sugarscape_engine::Config;
+
 use crate::Metrics;
 
 /// How a column reads its value from a row.
@@ -18,7 +20,7 @@ enum Column {
 }
 
 /// Every column of the file, in order.
-const COLUMNS: [(&str, Column); 92] = [
+const COLUMNS: [(&str, Column); 96] = [
     ("tick", Column::Count(|row| row.tick.into())),
     ("population", Column::Count(|row| row.population.into())),
     ("descendants", Column::Count(|row| row.descendants.into())),
@@ -97,6 +99,8 @@ const COLUMNS: [(&str, Column); 92] = [
     ("mean_wage", Column::Real(|row| row.mean_wage)),
     ("income_tax_rate", Column::Real(|row| row.income_tax_rate)),
     ("death_rate", Column::Real(|row| row.death_rate)),
+    ("birth_rate", Column::Real(|row| row.birth_rate)),
+    ("elderly_share", Column::Real(|row| row.elderly_share)),
     ("mean_wealth", Column::Real(|row| row.mean_wealth)),
     ("median_wealth", Column::Real(|row| row.median_wealth)),
     ("p10_wealth", Column::Real(|row| row.p10_wealth)),
@@ -104,6 +108,8 @@ const COLUMNS: [(&str, Column); 92] = [
     ("gini", Column::Real(|row| row.gini)),
     ("theil", Column::Real(|row| row.theil)),
     ("bottom_half_share", Column::Real(|row| row.bottom_half_share)),
+    ("top_tenth_share", Column::Real(|row| row.top_tenth_share)),
+    ("top_hundredth_share", Column::Real(|row| row.top_hundredth_share)),
     ("poverty_rate", Column::Real(|row| row.poverty_rate)),
     ("welfare", Column::Real(|row| row.welfare)),
     ("mean_cash", Column::Real(|row| row.mean_cash)),
@@ -129,6 +135,44 @@ impl Metrics {
         COLUMNS.iter().map(|(name, _)| *name).collect()
     }
 
+    /// Names of the columns that a world with these settings gives a meaning, in the order of the
+    /// files. A world without births has no birth rate, and one without a market no prices. Files
+    /// keep every column, so that all of them have one layout.
+    #[must_use]
+    pub fn meaningful(config: &Config) -> Vec<&'static str> {
+        COLUMNS.iter().map(|(name, _)| *name).filter(|name| Self::applies(name, config)).collect()
+    }
+
+    /// Whether the mechanism behind a column exists in a world. Columns of goods and of the dead
+    /// always do.
+    fn applies(name: &str, config: &Config) -> bool {
+        let stem = match (name.strip_prefix("sugar_"), name.strip_prefix("spice_")) {
+            (Some(stem), _) => stem,
+            (_, Some(stem)) if config.spice.is_some() => stem,
+            (_, Some(_)) => return false,
+            _ => name,
+        };
+        match stem {
+            "births" | "birth_rate" | "endowed" | "descendants" | "persistence" => {
+                config.fertility.is_some()
+            }
+            "inherited" => config.inheritance,
+            "deals" | "traded" => config.trade > 0,
+            "mean_cash" | "cash_gini" => config.cash > 0,
+            "sold" | "revenue" | "price" => config.market.is_some(),
+            "treasury" | "income_tax_rate" | "sales_tax" | "income_tax" | "wealth_tax"
+            | "estate_tax" | "escheated" | "transferred" | "issued" | "uncollected"
+            | "shortfall" => config.government.is_some(),
+            "firms" | "tills" | "stocks" | "capital" | "mean_capital" | "produced" | "supplied"
+            | "invested" | "worn" | "staked" | "refunded" | "scrapped" | "wages" | "takings"
+            | "dividends" | "employed" | "employment_rate" | "mean_wage" | "bankruptcies"
+            | "founded" | "closed" => config.industry.is_some(),
+            "debt" | "vault" | "deficit" | "interest" | "distributed" | "lent" | "repaid"
+            | "covered" | "defaulted" => config.credit.is_some(),
+            _ => true,
+        }
+    }
+
     /// One column of some rows, or nothing if there is no such column.
     ///
     /// Unlike the files, which hold zeros, this marks statistics that do not exist: a price when
@@ -148,12 +192,13 @@ impl Metrics {
     /// Whether a statistic exists in a row.
     fn has(name: &str, row: &Self) -> bool {
         match name {
-            "employment_rate" | "death_rate" | "income_tax_rate" => true,
+            "employment_rate" | "death_rate" | "birth_rate" | "income_tax_rate" => true,
             "sugar_price" => row.flows.sold[0] > 0,
             "spice_price" => row.flows.sold[1] > 0,
             "mean_wage" => row.flows.employed > 0,
             "persistence" => row.descendants > 1,
             "cash_gini" => row.mean_cash > 0.0,
+            "top_tenth_share" | "top_hundredth_share" => row.mean_wealth > 0.0,
             _ => row.population > 0,
         }
     }

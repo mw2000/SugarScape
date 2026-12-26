@@ -72,11 +72,17 @@ class Economy:
         """Return what was observed so far, one row per observed tick.
 
         `METRICS` lists the names, and the metrics crate's README their formulas. Without a choice
-        gives all of them. A statistic that does not exist is missing, such as a price when nothing
-        was sold.
+        gives those that this world gives a meaning, `metrics`: no prices without a market, no birth
+        rate without births. A statistic that does not exist is missing, such as a price when
+        nothing was sold.
         """
         names = ["tick", *(name for name in metrics if name != "tick")] if metrics else None
-        return pd.DataFrame(self._native.observations(names or _native.METRICS))
+        return pd.DataFrame(self._native.observations(names or self.metrics))
+
+    @property
+    def metrics(self) -> list[str]:
+        """Names of the metrics that this world gives a meaning, a part of `METRICS`."""
+        return self._native.meaningful()
 
     def agents(self) -> pd.DataFrame:
         """Return the living, one row per person by identity. Founders have the parents -1."""

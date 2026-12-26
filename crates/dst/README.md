@@ -7,7 +7,8 @@ auctions, firms, banks that cannot survive their loans, and governments with
 extreme tax rates or votes on them. Every tick is compared
 with `Oracle`, a slow restatement of the rules that shares no code with the
 engine and takes only its random draws, and with a second engine resumed from a
-snapshot.
+snapshot. `Census` restates, on every tick, the rates and shares that calibration
+compares with public statistics.
 
 Agents may also act on their own, legally or not, and governments change their
 policy. `Rollout` then plays a few worlds through a threaded `Batch` and

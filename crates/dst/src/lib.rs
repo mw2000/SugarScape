@@ -1,5 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+mod census;
+pub use census::Census;
+
 mod classic;
 pub use classic::Classic;
 

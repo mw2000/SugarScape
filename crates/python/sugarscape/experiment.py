@@ -155,8 +155,9 @@ def experiment(
     may then differ in the rates and transfers of the government, and in `shocks`: for an arm, the
     units destroyed on every cell by tick.
 
-    Observes every so many ticks and always the last. Choose `metrics` and `every` to save memory in
-    a large study. The number of `workers` does not affect results.
+    Observes every so many ticks and always the last. Without a choice of `metrics` observes those
+    that some arm gives a meaning. Choose `metrics` and `every` to save memory in a large study. The
+    number of `workers` does not affect results.
 
     >>> results = experiment(
     ...     {"agents": 400}, parameters={"vision": [[1, 1], [1, 10]]}, ticks=100, replications=20
@@ -193,7 +194,7 @@ def experiment(
             for name, change in changes.items()
         ],
     }
-    names = list(metrics or _native.METRICS)
+    names = list(metrics or _native.meaningful(json.dumps(design)))
     columns = ["tick", *(name for name in names if name != "tick")]
     jobs = workers if workers is not None else os.cpu_count() or 1
     arm_names, table = _native.sample(json.dumps(design), columns, every, jobs)

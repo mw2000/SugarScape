@@ -40,6 +40,12 @@ pub struct Metrics {
     pub mean_wage: f64,
     /// Fraction of the starting population that died.
     pub death_rate: f64,
+    /// Births as a fraction of the starting population.
+    #[serde(default)]
+    pub birth_rate: f64,
+    /// Fraction of survivors at least `ELDERLY_AGE` ticks old.
+    #[serde(default)]
+    pub elderly_share: f64,
     /// Arithmetic mean of survivor sugar holdings.
     pub mean_wealth: f64,
     /// Middle holding, averaging the middle pair for an even population.
@@ -54,6 +60,12 @@ pub struct Metrics {
     pub theil: f64,
     /// Lorenz curve ordinate at half the population.
     pub bottom_half_share: f64,
+    /// Share of all holdings held by the richest tenth.
+    #[serde(default)]
+    pub top_tenth_share: f64,
+    /// Share of all holdings held by the richest hundredth.
+    #[serde(default)]
+    pub top_hundredth_share: f64,
     /// Fraction of survivors with less than half the median holding.
     pub poverty_rate: f64,
     /// Mean Cobb-Douglas welfare, in units of a balanced basket.
@@ -138,7 +150,9 @@ impl Metrics {
         let twice_lower = 2 * lower_total + u128::from(population % 2) * middle;
         let poor = values.partition_point(|&x| 4 * u128::from(x) < twice_median);
         let deaths = f64::from(flows.deaths);
-        let before = (n + deaths - f64::from(flows.births)).max(1.0);
+        let births = f64::from(flows.births);
+        let before = (n + deaths - births).max(1.0);
+        let elderly = agents.iter().filter(|agent| agent.age(tick) >= Self::ELDERLY_AGE).count();
 
         Self {
             tick,
@@ -158,6 +172,9 @@ impl Metrics {
             employment_rate: f64::from(flows.employed) / before,
             mean_wage: approximate(flows.money.wages.into()) / f64::from(flows.employed.max(1)),
             death_rate: deaths / before,
+            birth_rate: births / before,
+            elderly_share: f64::from(u32::try_from(elderly).expect("subset of survivors"))
+                / n.max(1.0),
             mean_wealth,
             median_wealth: approximate(twice_median) / 2.0,
             p10_wealth: decile(&values, 1),
@@ -165,6 +182,8 @@ impl Metrics {
             gini,
             theil: (theil / n.max(1.0)).max(0.0),
             bottom_half_share: approximate(twice_lower) / approximate((2 * total).max(1)),
+            top_tenth_share: top_share(&values, total, 10),
+            top_hundredth_share: top_share(&values, total, 100),
             poverty_rate: f64::from(u32::try_from(poor).expect("subset of survivors")) / n.max(1.0),
             welfare: agents.iter().map(Self::welfare_of).sum::<f64>() / n.max(1.0),
             mean_cash: approximate(cash) / n.max(1.0),
@@ -178,6 +197,10 @@ impl Metrics {
 }
 
 impl Metrics {
+    /// Age in ticks from which `elderly_share` counts a survivor, the 65 years of public statistics
+    /// when a tick is read as a year.
+    pub const ELDERLY_AGE: u32 = 65;
+
     /// Geometric mean of an agent's goods, weighted by metabolism. With one good it is the holding.
     #[must_use]
     pub fn welfare_of(agent: &Agent) -> f64 {
@@ -245,6 +268,18 @@ fn centered_ranks(values: impl Iterator<Item = u64> + Clone) -> Vec<f64> {
             count(below) - count(above)
         })
         .collect()
+}
+
+/// Share of the total held by the richest `1 / parts` of sorted values, taking the same fraction of
+/// the holding of the person on the boundary. Zero for nobody and for nothing.
+fn top_share(sorted: &[u64], total: u128, parts: usize) -> f64 {
+    let (whole, part) = (sorted.len() / parts, sorted.len() % parts);
+    let richest = &sorted[sorted.len() - whole..];
+    let boundary = sorted.len().checked_sub(whole + 1).map_or(0, |index| sorted[index]);
+    let held: u128 = richest.iter().copied().map(u128::from).sum();
+    // Units scaled by `parts`: < 2^64 units * 2^32 agents * 2^7 parts fits u128.
+    let scaled = held * parts as u128 + part as u128 * u128::from(boundary);
+    approximate(scaled) / approximate((total * parts as u128).max(1))
 }
 
 fn decile(values: &[u64], tenth: u64) -> f64 {
