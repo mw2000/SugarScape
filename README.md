@@ -51,6 +51,7 @@ target/release/sugarscape classic models/yard-sale.toml
 target/release/sugarscape calibrate calibration/recovery.toml
 target/release/sugarscape inspect results/inequality/both/1.snapshot
 target/release/sugarscape benchmark --agents 100000
+target/release/sugarscape suite
 ```
 
 Each arm of a study is a directory with a `manifest.json`, and per seed a
@@ -161,28 +162,53 @@ exported to a tracing backend.
 
 ## Speed
 
-One thread, 4 cells per agent, default rules, 100 ticks from founding (20 for
-ten million), on a cloud machine with 2 cores and 4 hardware threads (2.6 GHz
-Intel Xeon), Rust 1.101, thin LTO, overflow checks on. Medians of three runs;
-one run for ten million. "Before" is the engine ahead of Milestone 7, commit
-`dddd5ac`, in runs interleaved with the others.
+`sugarscape suite` reproduces this table in about nine minutes: four workloads of the economy from
+1,000 to 10,000,000 founders on four cells each, every run in a process of its own, and the
+Schelling model of the comparison with Mesa below. One thread per world, seed 0, on a cloud machine with 2 cores and 4
+hardware threads (2.6 GHz Intel Xeon, 54 MiB of L3 cache, 7.8 GiB of memory), Rust 1.101, thin LTO,
+overflow checks on, at commit `65f65b4`. Each row is the run of median speed among three, or the only
+run above a million founders. "Before" is commit `b180108`, the engine ahead of Milestone 10, in a
+suite run just before. The two suites were not interleaved, and small worlds vary most: in 15
+interleaved runs at 1,000 founders the engine is 6% slower than before, not the 21% of this table. Each
+commit of Milestone 10 reports interleaved runs against the one before it. Between the two commits the
+full economy also gained deposits, finer money, and more firms opening per tick.
 
-| Founders | Survivors | Before | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,000 | 363 | 5.6 M | 12.3 M | 27,200 | 0.03 / 0.09 | 3 MiB |
-| 10,000 | 3,210 | 5.5 M | 12.0 M | 2,780 | 0.31 / 0.80 | 6 MiB |
-| 100,000 | 33,905 | 4.8 M | 6.9 M | 157 | 5.5 / 15.8 | 34 MiB |
-| 1,000,000 | 374,662 | 3.1 M | 3.6 M | 7.9 | 110 / 294 | 318 MiB |
-| 10,000,000 | 4,063,793 | 1.7 M | 2.2 M | 0.32 | 2,960 / 4,907 | 3,216 MiB |
+*Fixed* gives founders more than they can eat in the run, so nobody dies. *Starving* has the default
+rules, under which most founders die early. *Renewing* starts founders at mixed ages and adds births and
+inheritance. *Full* adds spice, barter, money, auctions, an income tax, a basic income, firms, and a bank.
 
-With every mechanism: spice, barter, births, inheritance, auctions, an income
-tax, a basic income, firms, and a bank (`--full`):
+| Workload | Founders | Ticks | Most alive | Survivors | Before | Agent-steps/s | Tick p50 / p99, ms | Bytes per agent, before → after | Peak memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| fixed | 1,000 | 100 | 1,000 | 1,000 | 10.82 M | 8.52 M | 0.10 / 0.20 | 1,916 → 2,031 | 4 MiB |
+| fixed | 10,000 | 100 | 10,000 | 10,000 | 9.79 M | 9.93 M | 1.01 / 1.14 | 324 → 378 | 5 MiB |
+| fixed | 100,000 | 100 | 100,000 | 100,000 | 7.54 M | 7.55 M | 13.1 / 14.9 | 178 → 217 | 22 MiB |
+| fixed | 1,000,000 | 100 | 1,000,000 | 1,000,000 | 2.55 M | 5.85 M | 169 / 193 | 161 → 198 | 191 MiB |
+| fixed | 10,000,000 | 20 | 10,000,000 | 10,000,000 | 1.85 M | 4.79 M | 2,067 / 2,367 | 160 → 196 | 1,873 MiB |
+| starving | 1,000 | 100 | 1,000 | 380 | 9.69 M | 9.61 M | 0.04 / 0.12 | 1,921 → 1,998 | 4 MiB |
+| starving | 10,000 | 100 | 10,000 | 3,808 | 9.62 M | 9.86 M | 0.42 / 0.97 | 353 → 370 | 5 MiB |
+| starving | 100,000 | 100 | 100,000 | 36,907 | 7.62 M | 8.06 M | 4.67 / 11.4 | 179 → 216 | 22 MiB |
+| starving | 1,000,000 | 100 | 1,000,000 | 363,110 | 2.55 M | 5.13 M | 75.7 / 191 | 161 → 198 | 191 MiB |
+| starving | 10,000,000 | 20 | 10,000,000 | 4,049,835 | 1.72 M | 4.44 M | 1,400 / 2,121 | 160 → 196 | 1,873 MiB |
+| renewing | 1,000 | 100 | 2,263 | 2,261 | 6.21 M | 5.63 M | 0.17 / 0.54 | 1,113 → 1,143 | 4 MiB |
+| renewing | 10,000 | 100 | 19,137 | 19,137 | 5.08 M | 4.86 M | 1.70 / 3.98 | 246 → 306 | 7 MiB |
+| renewing | 100,000 | 100 | 182,187 | 182,187 | 3.05 M | 2.95 M | 26.4 / 73.0 | 172 → 212 | 39 MiB |
+| renewing | 1,000,000 | 100 | 1,719,856 | 1,719,856 | 1.62 M | 2.18 M | 361 / 816 | 166 → 206 | 341 MiB |
+| renewing | 10,000,000 | 20 | 10,000,000 | 4,136,500 | 1.28 M | 2.02 M | 3,589 / 4,372 | 182 → 218 | 2,081 MiB |
+| full | 1,000 | 100 | 1,000 | 430 | 1.09 M | 1.14 M | 0.41 / 0.80 | 2,580 → 2,416 | 4 MiB |
+| full | 10,000 | 100 | 10,000 | 4,196 | 0.97 M | 0.94 M | 4.83 / 15.2 | 613 → 668 | 8 MiB |
+| full | 100,000 | 100 | 100,000 | 40,736 | 0.73 M | 0.64 M | 67.5 / 174 | 436 → 472 | 47 MiB |
+| full | 1,000,000 | 20 | 1,000,000 | 448,690 | 0.37 M | 0.41 M | 1,823 / 5,027 | 413 → 450 | 431 MiB |
 
-| Founders | Survivors | Before | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,000 | 314 | 1.0 M | 1.5 M | 3,060 | 0.29 / 0.58 | 4 MiB |
-| 10,000 | 3,468 | 1.0 M | 1.4 M | 273 | 3.1 / 6.8 | 9 MiB |
-| 100,000 | 26,211 | 0.5 M | 0.8 M | 16 | 53 / 126 | 61 MiB |
+Agent-steps count only the living. Bytes per agent is the growth of resident memory from before founding
+to the end of stepping, over the most agents alive at once; up to 10,000 founders it mostly measures the
+granularity of the allocator. Peak memory is the whole process before the snapshot. Since `b180108` a world
+takes 37 more bytes per agent: 28 for the copies that let agents choose in the order of their homes
+(ADR 4), and 8 for deposits. Above 16.7 million founders a world has more cells than `Config::CELLS_MAX`
+allows.
+
+At a million starving founders, choosing cells takes 62% of a tick and moving 21%; at 100,000 with
+every mechanism, the auctions for goods take 51% (`benchmark --phases`). [ADR 4](ARCHITECTURE.md) says
+what was tried and left out.
 
 Deposits (ADR 16) add 8 bytes to every agent, whether anyone saves or not: peak memory at a
 million founders rises from 316 to 332 MiB. Speed did not change beyond the spread between runs.
@@ -207,6 +233,77 @@ which was wide on this machine. The same measure against commit `21bdeee`:
 | `--full`, 100,000 founders | 0.57 M (0.46–0.65) | 0.53 M (0.45–0.64) |
 | `--workload materials`: `--full` with a fifth of a unit of materials | | 0.58 M (0.50–0.64) |
 
+`--threads` shares the work of one world, with the same history; fingerprints were equal in every run.
+Agent-steps/s, the median of three runs of 100 ticks at a million starving founders, and single runs of
+20 ticks below:
+
+| World | 1 thread | 2 threads | 4 threads |
+| --- | ---: | ---: | ---: |
+| starving, 1,000,000 founders | 4.81 M | 5.72 M | 6.56 M |
+| fixed, 10,000,000 founders | 4.83 M | | 6.41 M |
+| full, 1,000,000 founders | 0.41 M | | 0.57 M |
+
+Reproduce a row with `sugarscape benchmark --workload W --agents N --ticks T [--threads N] [--phases]`.
+
+### Against Mesa
+
+Schelling's model, with the same rules here and in [Mesa](https://mesa.readthedocs.io) 3.5.5 on Python
+3.13: four people to five cells on a square board with edges, everyone takes a turn in a new random
+order each tick, and whoever has neighbors and fewer than two in five of them alike moves to an empty
+cell drawn uniformly. [`models/segregation_mesa.py`](models/segregation_mesa.py) uses Mesa's own grid,
+agents, and shuffled activation. Both time 100 ticks on one thread, without setup, on the machine above.
+
+| People | Mesa, turns/s | Here, turns/s | Ratio | Like neighbors, Mesa | Like neighbors, here | Peak memory, Mesa / here |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 0.61 M | 23.0 M | 38 | 0.8150 ± 0.0100 | 0.8045 ± 0.0093 | 98 / 2 MiB |
+| 10,000 | 0.32 M | 20.6 M | 65 | 0.8142 ± 0.0022 | 0.8156 ± 0.0030 | 122 / 3 MiB |
+| 100,000 | 0.20 M | 19.7 M | 100 | 0.8146 ± 0.0013 | 0.8145 ± 0.0008 | 356 / 5 MiB |
+
+Speeds are medians of three runs: seeds 1 to 3 in Mesa, seed 0 here. The share of like neighbors after
+100 ticks is a mean over seeds 1 to 10 with a 95% margin (1 to 3 for Mesa at 100,000), from
+[`models/segregation-mesa.toml`](models/segregation-mesa.toml) here. The two draw different random
+numbers, so they agree in distribution and not run by run; moves in a run also agree, 58,464 here against
+a mean of 57,880 in Mesa at 100,000. Mesa's memory includes its interpreter. Its own example differs:
+everyone is judged before the tick, and people without neighbors move. The rules of the
+[public comparison](https://github.com/JuliaDynamics/ABMFrameworksComparison) count like neighbors
+absolutely, which this model cannot express, so its ratios between frameworks do not carry over. Here a
+move used to count empty cells up to a random one; before that was fixed in `65f65b4`, 100,000 people
+ran at 2.6 M turns/s.
+
+```sh
+target/release/sugarscape benchmark --workload segregation --agents 100000
+python models/segregation_mesa.py 100000 100 1    # with mesa==3.5.5
+target/release/sugarscape classic models/segregation-mesa.toml
+```
+
+### At gate 7
+
+<details>
+<summary>The measurements of Milestone 7, before random ties and Milestone 10</summary>
+
+One thread, 4 cells per agent, default rules, 100 ticks from founding (20 for
+ten million), on a cloud machine with 2 cores and 4 hardware threads (2.6 GHz
+Intel Xeon), Rust 1.101, thin LTO, overflow checks on. Medians of three runs;
+one run for ten million. "Before" is the engine ahead of Milestone 7, commit
+`dddd5ac`, in runs interleaved with the others.
+
+| Founders | Survivors | Before | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 363 | 5.6 M | 12.3 M | 27,200 | 0.03 / 0.09 | 3 MiB |
+| 10,000 | 3,210 | 5.5 M | 12.0 M | 2,780 | 0.31 / 0.80 | 6 MiB |
+| 100,000 | 33,905 | 4.8 M | 6.9 M | 157 | 5.5 / 15.8 | 34 MiB |
+| 1,000,000 | 374,662 | 3.1 M | 3.6 M | 7.9 | 110 / 294 | 318 MiB |
+| 10,000,000 | 4,063,793 | 1.7 M | 2.2 M | 0.32 | 2,960 / 4,907 | 3,216 MiB |
+
+With every mechanism: spice, barter, births, inheritance, auctions, an income
+tax, a basic income, firms, and a bank (`--full`):
+
+| Founders | Survivors | Before | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 314 | 1.0 M | 1.5 M | 3,060 | 0.29 / 0.58 | 4 MiB |
+| 10,000 | 3,468 | 1.0 M | 1.4 M | 273 | 3.1 / 6.8 | 9 MiB |
+| 100,000 | 26,211 | 0.5 M | 0.8 M | 16 | 53 / 126 | 61 MiB |
+
 `--threads` shares the work of one world, with the same history. It pays only
 in large ones. Agent-steps/s, medians of three; the last two rows are single
 runs of 20 ticks:
@@ -220,11 +317,9 @@ runs of 20 ticks:
 | 10,000,000 founders | 2.2 M | | 4.8 M |
 | 1,000,000 founders, `--full` | 0.51 M | | 0.70 M |
 
-Agent-steps count only the living. Peak memory includes a snapshot and a
-restored copy. Choosing a cell takes 65% of a tick at a million founders with
-default rules; with everything on, the auctions for goods take 51% at 100,000.
-[ADR 4](ARCHITECTURE.md) says what was tried and left out. Reproduce a row with
-`sugarscape benchmark --agents N --ticks T [--threads N] [--full]`.
+Peak memory in these tables includes a snapshot and a restored copy.
+
+</details>
 
 From Python, a tick in which every agent observes and chooses a path runs at
 1.8 M agent-steps/s on one thread and 3.9 M on four, for 256 worlds of 400

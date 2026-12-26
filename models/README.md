@@ -113,6 +113,9 @@ of the [NetLogo model](https://ccl.northwestern.edu/netlogo/models/Segregation),
 its page says 70% on average. Its people wander until they meet a free cell and ours jump, so this is a
 comparison and not a reproduction.
 
+`segregation-mesa.toml` and `segregation_mesa.py` hold the boards and rules of the
+[comparison of speed with Mesa](../README.md#against-mesa).
+
 ## Sugarscape by the book: `sugarscape.toml`
 
 **Sources.** Epstein and Axtell, *Growing Artificial Societies* (1996), Chapter II, pages 21 to 38, and the

@@ -1,0 +1,20 @@
+# The boards of `sugarscape benchmark --workload segregation`, whose rules `segregation_mesa.py` repeats in
+# Mesa: four people to five cells, and whoever has fewer than two in five like neighbors moves to any empty cell.
+# The share of like neighbors after 100 ticks shows whether the two implementations run the same model.
+version = 1
+ticks = 100
+settle = 99
+seed = 1
+replications = 10
+
+[[arms]]
+name = "1000"
+segregation = { rows = 36, columns = 36, people = 1000, demand = [1, 1, 2, 2, 2, 3, 3, 4], move = "random" }
+
+[[arms]]
+name = "10000"
+segregation = { rows = 112, columns = 112, people = 10000, demand = [1, 1, 2, 2, 2, 3, 3, 4], move = "random" }
+
+[[arms]]
+name = "100000"
+segregation = { rows = 354, columns = 354, people = 100000, demand = [1, 1, 2, 2, 2, 3, 3, 4], move = "random" }
