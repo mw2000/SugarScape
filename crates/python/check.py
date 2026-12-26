@@ -20,15 +20,21 @@ from sugarscape import (
     INDICATORS,
     METRICS,
     OBJECTIVES,
+    DestroyCapital,
     Economy,
     Exchange,
     ForagerEnv,
     ForagerVectorEnv,
+    Inheritance,
+    Lending,
     PlannerEnv,
     PlannerVectorEnv,
+    Productivity,
+    Regrowth,
     Segregation,
     SocietyEnv,
     Sugarscape,
+    Trade,
     Worlds,
     defaults,
     experiment,
@@ -209,6 +215,28 @@ def economy() -> None:
     assert restored.history().empty
     assert restored.run(5).fingerprint == same.run(5).fingerprint
 
+    # Typed changes reach a running world, and forks of forks replay from the founding.
+    capital = world.firms()["capital"]
+    ruined = world.fork().intervene(DestroyCapital(5_000))
+    kept = capital - np.minimum(capital * 5_000 // 10_000, capital - 1)
+    assert ruined.firms()["capital"].tolist() == kept.tolist()
+    changes = (Lending(interest=100), Inheritance(allowed=False), Regrowth(2), Trade(0))
+    deeper = ruined.run(3).fork().intervene(Productivity(9_000), *changes).run(4, shock=1)
+    settings = deeper.world
+    assert (settings["credit"]["interest"], settings["credit"]["reserve"]) == (100, 5_000)
+    assert (settings["industry"]["productivity"], settings["inheritance"]) == (9_000, False)
+    assert (settings["regrowth"], settings["trade"]) == (2, 0)
+    assert len(deeper.course["interventions"]) == 6
+    assert deeper.course["shocks"] == [{"tick": 38, "amount": 1}]
+    for branch in (ruined, deeper, world):
+        assert branch.replay().fingerprint == branch.fingerprint
+    assert restored.course is None
+    refuses(restored.replay)
+    refuses(Economy(**FORAGING).intervene, Productivity(10))
+    refuses(Economy(**FORAGING).intervene, Lending(leverage=2))
+    refuses(world.fork().intervene, Regrowth(0))
+    refuses(world.fork().intervene, Trade(10**6))
+
     # Tables of individuals add up to the aggregates.
     now = world.history().iloc[-1]
     people, firms = world.agents(), world.firms()
@@ -304,6 +332,33 @@ def experiments() -> None:
     window = results.worlds("gini", tick=40, window=20)["control"]
     late = results.data.query("arm == 'control' and tick >= 30").groupby("seed")["gini"].mean()
     np.testing.assert_allclose(window, late)
+
+    # Arms whose changes extend another's branch off it, and agree with economies changed by hand.
+    nested = {
+        "ruin": {25: {"destroy_capital": 5_000}},
+        "ruin-cheap": {25: {"destroy_capital": 5_000}, 30: {"credit.interest": 100}},
+    }
+    tree = experiment(
+        ECONOMY,
+        arms={"control": {}, "ruin": {}, "ruin-cheap": {}},
+        interventions=nested,
+        ticks=40,
+        replications=2,
+        seed=3,
+        branch=25,
+        every=40,
+    )
+    for seed in (3, 4):
+        past = Economy(seed=seed, **ECONOMY).run(25).intervene(DestroyCapital(5_000))
+        cheap = past.fork().run(5).intervene(Lending(interest=100)).run(10)
+        for arm, world in (("ruin", past.run(15)), ("ruin-cheap", cheap)):
+            chosen = (tree.data["arm"] == arm) & (tree.data["seed"] == seed)
+            seen = world.history().iloc[-1:].reset_index(drop=True)
+            row = tree.data[chosen].drop(columns=["arm", "seed"]).reset_index(drop=True)
+            pd.testing.assert_frame_equal(row, seen)
+    refuses(
+        experiment, ECONOMY, arms={"a": {}, "b": {"width": 30}}, ticks=5, replications=1, branch=2
+    )
 
     # Worlds that die out keep their population of zero and lose their inequality.
     barren = {"width": 10, "height": 10, "agents": 30, "capacity": 1, "metabolism": [4, 4]}

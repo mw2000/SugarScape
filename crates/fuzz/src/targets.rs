@@ -333,9 +333,10 @@ impl Targets {
         let cells = u128::from(config.width) * u128::from(config.height);
         let mut grown = cells * u128::from(config.capacity) * (u128::from(simulation.tick()) + 1);
         if let Some(industry) = config.industry {
-            // No crew exceeds the map, and no machines exceed the limit on capital.
+            // No crew exceeds the map, no machines exceed the limit on capital, and an
+            // intervention may have lowered a productivity that once was at its limit.
             let work = cells + u128::from(Config::CAPITAL_MAX);
-            let most = u128::from(industry.productivity) * work.isqrt() * 65 / 10_000 + 1;
+            let most = u128::from(Config::PRODUCTIVITY_MAX) * work.isqrt() * 65 / 10_000 + 1;
             let firms = if industry.patience > 0 { Config::FIRMS_MAX } else { industry.firms };
             grown += most * u128::from(firms) * u128::from(simulation.tick());
         }
@@ -364,7 +365,9 @@ impl Targets {
         assert!(saves || agents.iter().all(|agent| agent.deposit == 0), "a deposit nobody made");
         let industry = config.industry.unwrap_or_default();
         assert!(config.industry.is_none() || firms.len() >= industry.firms as usize, "lost firms");
-        let line = config.credit.map_or(0, |c| u128::from(c.reserve) * u128::from(c.leverage));
+        // An intervention may have lowered the leverage under which a price was paid.
+        let line =
+            config.credit.map_or(0, |c| u128::from(c.reserve) * u128::from(Config::LEVERAGE_MAX));
         let dearest = if industry.adjustment > 0 { 2 * (money + founded + line) + 1 } else { 0 };
         let patience = industry.patience;
         for firm in firms {
@@ -418,22 +421,21 @@ impl Targets {
                 assert!(arm.config.validate().is_ok(), "an accepted arm cannot run");
                 assert!(!arm.name.contains(['/', '\\', '.']), "a name escapes its directory");
             }
-            Self::reform(&experiment);
+            Self::intervene(&experiment);
         }
     }
 
-    /// A running world must take on every policy that a branched arm may bring.
-    fn reform(experiment: &Experiment) {
-        let control = &experiment.arms[0].config;
-        let is_small = u64::from(control.width) * u64::from(control.height) <= Self::CELLS_MAX;
-        let mut arms = experiment.arms.iter().map(|arm| &arm.config.government);
-        if experiment.branch == 0 || !is_small || arms.all(|policy| *policy == control.government) {
-            return;
-        }
-        let mut simulation = Simulation::new(control.clone()).expect("an accepted world");
+    /// A running world must take on every change that an accepted file brings, in its order.
+    fn intervene(experiment: &Experiment) {
         for arm in &experiment.arms {
-            if let Some(policy) = &arm.config.government {
-                simulation.enact(policy.clone()).expect("a policy that may follow");
+            let Config { width, height, .. } = arm.config;
+            let is_small = u64::from(width) * u64::from(height) <= Self::CELLS_MAX;
+            if !is_small || arm.interventions.is_empty() {
+                continue;
+            }
+            let mut simulation = Simulation::new(arm.config.clone()).expect("an accepted world");
+            for change in &arm.interventions {
+                simulation.intervene(&change.intervention).expect("a change that may follow");
             }
         }
     }

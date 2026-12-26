@@ -7,7 +7,7 @@ use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 use sugarscape_engine::{
-    Agent, Alone, Config, Credit, Firm, Government, Industry, Market, Simulation,
+    Agent, Alone, Config, Credit, Firm, Government, Industry, Intervention, Market, Simulation,
 };
 use sugarscape_experiments::{Experiment, Threads};
 use sugarscape_metrics::{Metrics, Paired, Values};
@@ -20,6 +20,17 @@ use crate::batch::refuse;
 pub(crate) struct PyEconomy {
     simulation: Simulation,
     rows: Vec<Metrics>,
+    /// How the world came to be, unless it was restored from a snapshot.
+    past: Option<Past>,
+}
+
+/// A world's founding settings, and every shock and intervention by the completed ticks after
+/// which it came.
+#[derive(Clone, Debug)]
+struct Past {
+    founding: Config,
+    shocks: Vec<(u32, u32)>,
+    interventions: Vec<(u32, Intervention)>,
 }
 
 impl PyEconomy {
@@ -56,8 +67,10 @@ impl PyEconomy {
     #[new]
     fn new(py: Python<'_>, config: &str) -> PyResult<Self> {
         let config: Config = serde_json::from_str(config).map_err(|error| misread(&error))?;
+        let founding = config.clone();
         let simulation = py.detach(|| Simulation::new(config)).map_err(refuse)?;
-        Ok(Self { simulation, rows: Vec::new() })
+        let past = Past { founding, shocks: Vec::new(), interventions: Vec::new() };
+        Ok(Self { simulation, rows: Vec::new(), past: Some(past) })
     }
 
     /// Advance some ticks, and observe every so many of them and the last. A shock hits the first.
@@ -74,6 +87,9 @@ impl PyEconomy {
         }
         let end = self.simulation.tick().checked_add(ticks);
         let end = end.ok_or_else(|| refuse("too many ticks"))?;
+        if let Some(past) = self.past.as_mut().filter(|_| shock > 0 && ticks > 0) {
+            past.shocks.push((self.simulation.tick(), shock));
+        }
         let mut shock = shock;
         while self.simulation.tick() < end {
             py.detach(|| {
@@ -206,15 +222,69 @@ impl PyEconomy {
         self.simulation.fingerprint()
     }
 
-    /// Change the government's policy, given as JSON.
-    fn decree(&mut self, policy: &str) -> PyResult<()> {
-        let policy: Government = serde_json::from_str(policy).map_err(|error| misread(&error))?;
-        self.simulation.enact(policy).map_err(refuse)
+    /// Change the running world, given as the JSON of an intervention.
+    fn intervene(&mut self, intervention: &str) -> PyResult<()> {
+        let intervention: Intervention =
+            serde_json::from_str(intervention).map_err(|error| misread(&error))?;
+        self.simulation.intervene(&intervention).map_err(refuse)?;
+        if let Some(past) = &mut self.past {
+            past.interventions.push((self.simulation.tick(), intervention));
+        }
+        Ok(())
+    }
+
+    /// Found the world again and live through the same shocks and interventions up to now, with
+    /// no history.
+    fn replay(&self, py: Python<'_>) -> PyResult<Self> {
+        let past = self.past.clone().ok_or_else(|| {
+            refuse("a restored economy does not know its past; replay the one it came from")
+        })?;
+        let end = self.simulation.tick();
+        let simulation = py
+            .detach(|| {
+                let mut simulation = Simulation::new(past.founding.clone())?;
+                while simulation.tick() < end {
+                    let tick = simulation.tick();
+                    for (_, change) in past.interventions.iter().filter(|(at, _)| *at == tick) {
+                        simulation.intervene(change)?;
+                    }
+                    let shock = past.shocks.iter().find(|(at, _)| *at == tick);
+                    simulation.step(shock.map_or(0, |(_, amount)| *amount))?;
+                }
+                // Changes made since the last tick come before the next one.
+                for (_, change) in past.interventions.iter().filter(|(at, _)| *at == end) {
+                    simulation.intervene(change)?;
+                }
+                Ok(simulation)
+            })
+            .map_err(|error: sugarscape_engine::Error| refuse(error))?;
+        Ok(Self { simulation, rows: Vec::new(), past: Some(past) })
+    }
+
+    /// Every shock and intervention so far, as JSON, or nothing for a restored economy.
+    fn course(&self) -> PyResult<Option<String>> {
+        let Some(past) = &self.past else { return Ok(None) };
+        let shocks: Vec<_> = past
+            .shocks
+            .iter()
+            .map(|(tick, amount)| serde_json::json!({ "tick": tick, "amount": amount }))
+            .collect();
+        let interventions: Vec<_> = past
+            .interventions
+            .iter()
+            .map(|(tick, change)| serde_json::json!({ "tick": tick, "intervention": change }))
+            .collect();
+        let course = serde_json::json!({ "shocks": shocks, "interventions": interventions });
+        serde_json::to_string(&course).map(Some).map_err(refuse)
     }
 
     /// An independent copy, with its history.
     fn copy(&self, py: Python<'_>) -> Self {
-        py.detach(|| Self { simulation: self.simulation.clone(), rows: self.rows.clone() })
+        py.detach(|| Self {
+            simulation: self.simulation.clone(),
+            rows: self.rows.clone(),
+            past: self.past.clone(),
+        })
     }
 
     /// Canonical bytes of the state, as the command line writes them. Leaves out the history.
@@ -226,7 +296,7 @@ impl PyEconomy {
     #[staticmethod]
     fn restore(snapshot: &[u8]) -> PyResult<Self> {
         let simulation = Simulation::restore(snapshot).map_err(refuse)?;
-        Ok(Self { simulation, rows: Vec::new() })
+        Ok(Self { simulation, rows: Vec::new(), past: None })
     }
 
     /// The configuration and the policy now in force, as JSON.

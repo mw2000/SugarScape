@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use sugarscape_engine::{Action, Alone, Config, Franchise, Government, Simulation, Vote, Workers};
+use sugarscape_engine::{Action, Alone, Config, Government, Intervention, Simulation, Workers};
 
 use sugarscape_metrics::Metrics;
 
@@ -49,8 +49,8 @@ impl Scenario {
             };
             case.shocks.push(shock);
 
-            if config.government.is_some() && random.below(4) == 0 {
-                Self::reform(&config, &mut [&mut simulation, &mut resumed], &mut oracle, random);
+            if random.below(4) == 0 {
+                Self::intervene(&config, &mut [&mut simulation, &mut resumed], &mut oracle, random);
             }
             let actions = Self::decide(&simulation, &oracle, autonomy, random);
             if !actions.is_empty() && random.below(8) == 0 {
@@ -126,33 +126,110 @@ impl Scenario {
         paths.into_iter()
     }
 
-    /// Change the policy everywhere, and check that the bounds on it hold.
-    fn reform(
+    /// Change a setting or a stock everywhere. A lawful change must pass, leave a state that a
+    /// snapshot restores, and agree with the oracle; any other must leave no trace.
+    fn intervene(
         founded: &Config,
         worlds: &mut [&mut Simulation],
         oracle: &mut Oracle,
         random: &mut Random,
     ) {
-        let constitution = founded.government.as_ref().expect("a government");
-        let policy = Case::reform(constitution, random);
-        let vote = match policy.vote {
-            Some(_) => None,
-            None => Some(Vote { step: 1, by: Franchise::Cash }),
-        };
+        let intervention = Self::draw_intervention(founded, &oracle.config, random);
+        let lawful = Self::is_lawful(founded, &oracle.config, &intervention);
+        let mut expected = None;
         for world in worlds {
             let before = world.snapshot();
-            for broken in [
-                Government { mint: policy.mint + 1, ..policy.clone() },
-                Government { period: policy.period + 1, ..policy.clone() },
-                Government { sales_tax: Government::WHOLE + 1, ..policy.clone() },
-                Government { vote, income_tax: Vec::new(), ..policy.clone() },
-            ] {
-                assert!(world.enact(broken).is_err(), "an unlawful policy passed");
+            if let Ok(flows) = world.intervene(&intervention) {
+                assert!(lawful, "an unlawful change passed: {intervention:?}");
+                let snapshot = world.snapshot();
+                let restored = Simulation::restore(&snapshot).expect("a reachable state");
+                assert_eq!(restored.snapshot(), snapshot, "{intervention:?} left another state");
+                assert!(expected.is_none_or(|expected| expected == flows), "worlds differ");
+                expected = Some(flows);
+            } else {
+                assert!(!lawful, "a lawful change was refused: {intervention:?}");
+                assert_eq!(world.snapshot(), before, "a refused change left a trace");
             }
-            assert_eq!(world.snapshot(), before, "a refused policy changed the state");
-            world.enact(policy.clone()).expect("a lawful policy");
         }
-        oracle.enact(policy);
+        if let Some(flows) = expected {
+            assert_eq!(flows, oracle.intervene(&intervention), "flows of {intervention:?}");
+        }
+    }
+
+    /// Mostly changes the world can take, at their limits and beyond them.
+    fn draw_intervention(founded: &Config, now: &Config, random: &mut Random) -> Intervention {
+        let whole = Government::WHOLE;
+        let kind = random.below(9);
+        if kind == 0 {
+            return Intervention::Policy(match &founded.government {
+                Some(constitution) if random.below(4) > 0 => Case::reform(constitution, random),
+                _ => Case::government(random),
+            });
+        }
+        // Output beyond all that the land ever grew needs strong firms and then a fall.
+        let collapse = random.below(2) == 0;
+        let mut value = |low: u32, high: u32| match random.below(8) {
+            0 => low.saturating_sub(1),
+            1 => high + 1,
+            2 => high,
+            _ => random.within(low, high),
+        };
+        match kind {
+            1 => Intervention::Inheritance(random.below(2) == 0),
+            2 => Intervention::Regrowth(value(1, now.capacity)),
+            3 => Intervention::Trade(value(0, 200)),
+            4 if collapse => Intervention::Productivity(1),
+            4 => Intervention::Productivity(value(1, 100_000)),
+            5 => Intervention::Automation(value(0, whole)),
+            6 => Intervention::Lending {
+                leverage: value(1, Config::LEVERAGE_MAX),
+                interest: value(0, whole),
+                collateral: value(0, whole),
+            },
+            8 => Intervention::Entry(value(1, 6)),
+            _ => Intervention::Destruction(value(0, whole)),
+        }
+    }
+
+    /// The limits of `Config` and ADR 8, restated.
+    fn is_lawful(founded: &Config, now: &Config, intervention: &Intervention) -> bool {
+        let whole = Government::WHOLE;
+        let (industry, credit) = (now.industry.is_some(), now.credit.is_some());
+        match *intervention {
+            Intervention::Policy(ref policy) => now.government.as_ref().is_some_and(|old| {
+                let bound =
+                    (policy.period, policy.mint, policy.vote) == (old.period, old.mint, old.vote);
+                let flat = policy.vote.is_none() || matches!(policy.income_tax[..], [] | [[0, _]]);
+                let rates = [policy.sales_tax, policy.wealth_tax, policy.estate_tax];
+                let brackets = policy.income_tax.iter().map(|bracket| bracket[1]);
+                bound
+                    && flat
+                    && rates.into_iter().chain(brackets).all(|rate| rate <= whole)
+                    && policy.income_tax.is_sorted_by(|a, b| a[0] < b[0])
+                    && policy.transfer <= Config::CASH_MAX
+                    && policy.below != Some(0)
+                    && founded.government.is_some()
+            }),
+            Intervention::Inheritance(inheritance) => !inheritance || now.fertility.is_some(),
+            Intervention::Regrowth(regrowth) => (1..=now.capacity).contains(&regrowth),
+            Intervention::Trade(trade) => {
+                trade == 0 || trade <= Config::TRADE_MAX && now.spice.is_some()
+            }
+            Intervention::Productivity(productivity) => {
+                industry && (1..=Config::PRODUCTIVITY_MAX).contains(&productivity)
+            }
+            Intervention::Automation(automation) => industry && automation <= whole,
+            Intervention::Entry(entrants) => {
+                industry && (1..=Config::FIRMS_MAX).contains(&entrants)
+            }
+            Intervention::Lending { leverage, interest, collateral } => {
+                credit
+                    && (1..=Config::LEVERAGE_MAX).contains(&leverage)
+                    && interest <= whole
+                    && collateral <= whole
+            }
+            Intervention::Destruction(share) => industry && share <= whole,
+        }
     }
 
     /// One illegal action must stop the whole tick.

@@ -10,6 +10,7 @@ use sugarscape_metrics::Metrics;
 use crate::benchmark::{Benchmark, Workload};
 use crate::classic::Classic;
 use crate::comparison::Comparison;
+use crate::fork::Fork;
 use crate::study::Study;
 use crate::suite::Suite;
 use crate::telemetry::Telemetry;
@@ -26,6 +27,8 @@ const USAGE: &str = "usage:
                      [--workload fixed|starving|renewing|full|saving | --full]
                                                             time one world, in default rules
                                                             (starving) or another workload
+  sugarscape fork --agents N [--ticks N] [--workload W]   what copying a world costs, and how
+                                                            fast two branches diverge
   sugarscape suite [--largest N] [--runs N] [--threads N]   time every workload, 1,000 founders up
 
 Traces go to stderr as JSON lines; RUST_LOG selects them (default info).";
@@ -47,6 +50,7 @@ impl Runner {
             ["classic", file, "--jobs", jobs] => Self::classic(file, Some(jobs)),
             ["inspect", file] => Self::inspect(file),
             ["benchmark", options @ ..] => Self::benchmark(options),
+            ["fork", options @ ..] => Self::fork(options),
             ["suite", options @ ..] => Self::suite(options),
             _ => {
                 let _ = writeln!(std::io::stderr(), "{USAGE}");
@@ -189,6 +193,23 @@ impl Runner {
             return Err("give positive --agents and --ticks".into());
         }
         Ok(serde_json::to_string_pretty(&benchmark.run()?)?)
+    }
+
+    fn fork(mut options: &[&str]) -> Result<String, Error> {
+        let mut fork = Fork { agents: 0, workload: Workload::Starving, ticks: 100 };
+        while let [option, value, rest @ ..] = options {
+            match *option {
+                "--agents" => fork.agents = value.parse()?,
+                "--ticks" => fork.ticks = value.parse()?,
+                "--workload" => fork.workload = value.parse()?,
+                _ => return Err(format!("unknown option {option}").into()),
+            }
+            options = rest;
+        }
+        if fork.agents == 0 || !options.is_empty() {
+            return Err("give positive --agents, and a value for every option".into());
+        }
+        Ok(serde_json::to_string_pretty(&fork.run()?)?)
     }
 
     fn suite(mut options: &[&str]) -> Result<String, Error> {

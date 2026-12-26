@@ -1,5 +1,5 @@
 use crate::simulation::OCCUPIED;
-use crate::{Agent, Config, Error, Government, Simulation};
+use crate::{Agent, Config, Error, Simulation};
 
 /// What an agent decides for one tick. Whatever it leaves open follows the built-in rule.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -69,23 +69,6 @@ impl Simulation {
             }
             action.check_terms(&self.config)?;
         }
-        Ok(())
-    }
-
-    /// Replace the government's rates and promises from the coming tick on.
-    ///
-    /// # Errors
-    ///
-    /// Refuses a policy outside the limits, a world without a government, and a change to the
-    /// period, the mint, or the vote, which bind the government.
-    pub fn enact(&mut self, policy: Government) -> Result<(), Error> {
-        Config::validate_government(&policy)?;
-        let government = self.config.government.as_mut();
-        let government = government.ok_or(Error::Step("there is no government"))?;
-        if !policy.is_bound_like(government) {
-            return Err(Error::Step("a policy cannot change the period, the mint, or the vote"));
-        }
-        *government = policy;
         Ok(())
     }
 }

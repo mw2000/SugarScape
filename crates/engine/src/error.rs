@@ -12,4 +12,7 @@ pub enum Error {
     /// The step input is outside the model.
     #[error("invalid step: {0}")]
     Step(&'static str),
+    /// The world cannot take this change while it runs.
+    #[error("invalid intervention: {0}")]
+    Intervention(&'static str),
 }

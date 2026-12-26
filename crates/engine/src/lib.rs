@@ -22,6 +22,9 @@ mod family;
 mod industry;
 pub use industry::{Firm, Industry};
 
+mod intervention;
+pub use intervention::Intervention;
+
 mod market;
 
 mod model;

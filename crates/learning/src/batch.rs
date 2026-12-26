@@ -1,6 +1,6 @@
 use std::num::NonZeroUsize;
 
-use sugarscape_engine::{Action, Agent, Config, Error, Government, Simulation};
+use sugarscape_engine::{Action, Agent, Config, Error, Government, Intervention, Simulation};
 use tracing::{Span, instrument};
 
 use crate::world::World;
@@ -108,9 +108,9 @@ impl Batch {
     ///
     /// # Errors
     ///
-    /// Refuses what `Simulation::enact` refuses.
+    /// Refuses what `Simulation::intervene` refuses for a policy.
     pub fn enact(&mut self, world: usize, policy: Government) -> Result<(), Error> {
-        self.worlds[world].simulation.enact(policy)
+        self.worlds[world].simulation.intervene(&Intervention::Policy(policy)).map(|_| ())
     }
 
     /// Rows of each world: row `offsets[w]` is the first of world `w`, and the last entry is the

@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use sugarscape_engine::Config;
+use sugarscape_engine::{Config, Government, Intervention};
 use toml::{Table, Value};
 
 use crate::Error;
@@ -16,15 +16,28 @@ pub struct Shock {
     pub amount: u32,
 }
 
+/// A change to a running world, and the completed ticks after which it comes.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Timed {
+    /// Completed ticks when the change arrives, before the next tick.
+    pub tick: u32,
+    /// What changes.
+    pub intervention: Intervention,
+}
+
 /// One treatment, applied to every seed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Arm {
     /// Directory name of its results.
     pub name: String,
-    /// World, before a seed is assigned.
+    /// World it is founded as, before a seed is assigned. With a branch, the control's.
     pub config: Config,
     /// Shocks in tick order.
     pub shocks: Vec<Shock>,
+    /// Changes in tick order. With a branch, those that make the arm differ from the control
+    /// come at the branch.
+    pub interventions: Vec<Timed>,
 }
 
 /// A validated design: the first arm is the control.
@@ -80,6 +93,21 @@ struct Overrides {
     world: Table,
     #[serde(default)]
     shocks: Vec<Shock>,
+    #[serde(default)]
+    interventions: Vec<Change>,
+}
+
+/// Changes to a running world, as a file gives them.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Change {
+    tick: u32,
+    /// Settings that may change while a world runs, by dotted name.
+    #[serde(default)]
+    world: Table,
+    /// Share of every firm's capital destroyed, in basis points.
+    #[serde(default)]
+    destroy_capital: Option<u32>,
 }
 
 impl Experiment {
@@ -121,8 +149,12 @@ impl Experiment {
             (true, false) => Self::combinations(&file.sweep)?,
             _ => return Err("give either [[arms]] or [sweep]".into()),
         };
-        let arms =
-            arms.into_iter().map(|arm| Self::arm(&file.world, arm)).collect::<Result<_, _>>()?;
+        let mut built: Vec<Arm> = Vec::with_capacity(arms.len());
+        for arm in arms {
+            let control = (file.branch > 0).then(|| built.first().map(|arm| &arm.config));
+            built.push(Self::arm(&file.world, arm, control.flatten(), file.branch)?);
+        }
+        let arms = built;
         let experiment = Self {
             name: file.name,
             ticks: file.ticks,
@@ -162,12 +194,10 @@ impl Experiment {
                 })
                 .collect();
         }
-        let base = Overrides { name: "base".into(), world: Table::new(), shocks: Vec::new() };
-        let swept = worlds.into_iter().map(|(labels, world)| Overrides {
-            name: labels.join("_"),
-            world,
-            shocks: Vec::new(),
-        });
+        let arm =
+            |name, world| Overrides { name, world, shocks: Vec::new(), interventions: Vec::new() };
+        let base = arm("base".into(), Table::new());
+        let swept = worlds.into_iter().map(|(labels, world)| arm(labels.join("_"), world));
         Ok(std::iter::once(base).chain(swept).collect())
     }
 
@@ -193,19 +223,149 @@ impl Experiment {
         Some(())
     }
 
-    fn arm(world: &Table, overrides: Overrides) -> Result<Arm, Error> {
+    fn arm(
+        world: &Table,
+        overrides: Overrides,
+        control: Option<&Config>,
+        branch: u32,
+    ) -> Result<Arm, Error> {
+        let name = overrides.name;
+        let fail = |error: &dyn std::fmt::Display| format!("arm {name}: {error}");
         let mut merged = world.clone();
         for (path, value) in overrides.world {
             Self::assign(&mut merged, &path, value)
-                .ok_or_else(|| format!("arm {}: {path} is not a setting", overrides.name))?;
+                .ok_or_else(|| fail(&format!("{path} is not a setting")))?;
         }
         if merged.contains_key("seed") {
             return Err("set the seed at the top level, not in a world".into());
         }
-        let config = Config::deserialize(Value::Table(merged))
-            .map_err(|error| format!("arm {}: {error}", overrides.name))?;
-        config.validate().map_err(|error| format!("arm {}: {error}", overrides.name))?;
-        Ok(Arm { name: overrides.name, config, shocks: overrides.shocks })
+        let own = Self::config(merged.clone()).map_err(|error| fail(&error))?;
+        let mut now = own.clone();
+        // Branched arms live in the control's world and turn into their own at the branch.
+        let (config, mut interventions) = match control {
+            Some(control) => {
+                let changes = Self::changes(control, &own).map_err(|error| fail(&error))?;
+                let at = |intervention| Timed { tick: branch, intervention };
+                (control.clone(), changes.into_iter().map(at).collect())
+            }
+            None => (own, Vec::new()),
+        };
+        for change in overrides.interventions {
+            for (path, value) in change.world {
+                Self::assign(&mut merged, &path, value)
+                    .ok_or_else(|| fail(&format!("{path} is not a setting")))?;
+            }
+            let next = Self::config(merged.clone()).map_err(|error| fail(&error))?;
+            let at = |intervention| Timed { tick: change.tick, intervention };
+            let changes = Self::changes(&now, &next).map_err(|error| fail(&error))?;
+            interventions.extend(changes.into_iter().map(at));
+            if let Some(share) = change.destroy_capital {
+                if share > Government::WHOLE || next.industry.is_none() {
+                    return Err(fail(&"destroy_capital needs an industry and at most 10000").into());
+                }
+                interventions.push(at(Intervention::Destruction(share)));
+            }
+            now = next;
+        }
+        Ok(Arm { name, config, shocks: overrides.shocks, interventions })
+    }
+
+    fn config(world: Table) -> Result<Config, Error> {
+        let config = Config::deserialize(Value::Table(world))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// The interventions that turn a running world into another. Everything else is structural:
+    /// it shaped the world from its founding. A vote would have moved the tax by any later tick,
+    /// so no change could say what else to keep.
+    fn changes(from: &Config, to: &Config) -> Result<Vec<Intervention>, Error> {
+        let mut changes = Vec::new();
+        let mut rest = to.clone();
+        match (&from.government, &to.government) {
+            (Some(old), Some(new)) if old != new => {
+                if old.vote.is_some() {
+                    return Err("a government that holds votes has moved its tax by then, so \
+                                no change can say what else to keep"
+                        .into());
+                }
+                if !new.is_bound_like(old) {
+                    return Err("the period, the mint, and the vote bind a government, so \
+                                they cannot change while it governs"
+                        .into());
+                }
+                changes.push(Intervention::Policy(new.clone()));
+                rest.government.clone_from(&from.government);
+            }
+            _ => {}
+        }
+        if from.inheritance != to.inheritance {
+            changes.push(Intervention::Inheritance(to.inheritance));
+            rest.inheritance = from.inheritance;
+        }
+        if from.regrowth != to.regrowth {
+            changes.push(Intervention::Regrowth(to.regrowth));
+            rest.regrowth = from.regrowth;
+        }
+        if from.trade != to.trade {
+            changes.push(Intervention::Trade(to.trade));
+            rest.trade = from.trade;
+        }
+        if let (Some(old), Some(new)) = (from.industry, &mut rest.industry) {
+            if old.productivity != new.productivity {
+                changes.push(Intervention::Productivity(new.productivity));
+            }
+            if old.automation != new.automation {
+                changes.push(Intervention::Automation(new.automation));
+            }
+            if old.entrants != new.entrants {
+                changes.push(Intervention::Entry(new.entrants));
+            }
+            (new.productivity, new.automation, new.entrants) =
+                (old.productivity, old.automation, old.entrants);
+        }
+        if let (Some(old), Some(new)) = (from.credit, &mut rest.credit) {
+            let terms = |credit: &sugarscape_engine::Credit| {
+                (credit.leverage, credit.interest, credit.collateral)
+            };
+            if terms(&old) != terms(new) {
+                let (leverage, interest, collateral) = terms(new);
+                changes.push(Intervention::Lending { leverage, interest, collateral });
+            }
+            (new.leverage, new.interest, new.collateral) = terms(&old);
+        }
+        match Self::first_difference(&serde_json::to_value(from)?, &serde_json::to_value(&rest)?) {
+            None => Ok(changes),
+            Some(path) => Err(format!(
+                "{path} is structural: it shapes a world from its founding and cannot change \
+                 while the world runs. A running world can take other rates and transfers of \
+                 its government, inheritance, regrowth, trade, industry.productivity, \
+                 industry.automation, industry.entrants, credit.leverage, credit.interest, \
+                 credit.collateral, and destroy_capital. Compare worlds that differ in {path} without a branch."
+            )
+            .into()),
+        }
+    }
+
+    /// The dotted name of the first setting in which two worlds differ.
+    fn first_difference(a: &serde_json::Value, b: &serde_json::Value) -> Option<String> {
+        match (a, b) {
+            (serde_json::Value::Object(a), serde_json::Value::Object(b)) => {
+                let keys = a.keys().chain(b.keys().filter(|key| !a.contains_key(*key)));
+                keys.into_iter().find_map(|key| {
+                    let null = serde_json::Value::Null;
+                    let (x, y) = (a.get(key).unwrap_or(&null), b.get(key).unwrap_or(&null));
+                    match (x.is_object() && y.is_object(), x == y) {
+                        (_, true) => None,
+                        (true, false) => {
+                            Self::first_difference(x, y).map(|inner| format!("{key}.{inner}"))
+                        }
+                        (false, false) => Some(key.clone()),
+                    }
+                })
+            }
+            _ => (a != b).then(String::new),
+        }
     }
 
     fn validate(&self) -> Result<(), Error> {
@@ -234,10 +394,18 @@ impl Experiment {
             if !names.insert(name.to_ascii_lowercase()) {
                 return Err(format!("arm {name}: duplicate name").into());
             }
-            if self.branch > 0 && !Self::is_reform(&arm.config, &self.arms[0].config) {
+            if !arm.interventions.is_sorted_by_key(|change| change.tick) {
+                return Err(format!("arm {name}: interventions must come in tick order").into());
+            }
+            if let Some(late) = arm
+                .interventions
+                .iter()
+                .find(|change| !(self.branch..self.ticks).contains(&change.tick))
+            {
                 return Err(format!(
-                    "arm {name}: branched arms may differ only in shocks and in the rates and \
-                     transfers of a government that holds no votes"
+                    "arm {name}: an intervention at tick {} comes outside the branch and the last \
+                     tick",
+                    late.tick
                 )
                 .into());
             }
@@ -252,19 +420,6 @@ impl Experiment {
             }
         }
         Ok(())
-    }
-
-    /// Whether a running world can turn into another by a change of policy. A vote would have moved
-    /// the tax by the time of the branch, so no arm could say what else to keep.
-    fn is_reform(config: &Config, control: &Config) -> bool {
-        let may_follow = match (&config.government, &control.government) {
-            (Some(policy), Some(old)) => {
-                policy == old || policy.is_bound_like(old) && old.vote.is_none()
-            }
-            (policy, old) => policy == old,
-        };
-        may_follow
-            && Config { government: control.government.clone(), ..config.clone() } == *control
     }
 
     /// Names become directories, so nothing else may pass.

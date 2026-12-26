@@ -3,8 +3,8 @@ use std::sync::atomic::AtomicBool;
 use sugarscape_metrics::Metrics;
 use tracing::instrument;
 
-use crate::course::{Course, Trunk};
-use crate::{Arm, Error, Experiment};
+use crate::course::Course;
+use crate::{Error, Experiment};
 
 impl Experiment {
     /// Run every arm on every seed in memory. Gives the observed rows by seed, then by arm.
@@ -24,27 +24,13 @@ impl Experiment {
         if every == 0 {
             return Err("observe every 1 or more ticks".into());
         }
-        let course = Course { every, stop: Some(stop), ..Course::new(&[], self.ticks, 0) };
-        self.each_seed(workers, |seed| {
-            let trunk = if self.branch > 0 { Some(self.sample_trunk(seed, course)?) } else { None };
-            let arms = self.arms.iter();
-            arms.map(|arm| self.sample_arm(arm, seed, trunk.as_ref(), course)).collect()
-        })
+        let course = Course { every, stop: Some(stop), ..Course::new(self.ticks, 0) };
+        self.each_seed(workers, |seed| self.sample_seed(seed, course))
     }
 
     #[instrument(parent = None, skip(self, course), err)]
-    fn sample_trunk(&self, seed: u64, course: Course<'_>) -> Result<Trunk, Error> {
-        self.past(seed, course)
-    }
-
-    #[instrument(parent = None, skip(self, arm, trunk, course), err, fields(arm = %arm.name))]
-    fn sample_arm(
-        &self,
-        arm: &Arm,
-        seed: u64,
-        trunk: Option<&Trunk>,
-        course: Course<'_>,
-    ) -> Result<Vec<Metrics>, Error> {
-        Ok(self.live(arm, seed, trunk, course)?.1.rows)
+    fn sample_seed(&self, seed: u64, course: Course<'_>) -> Result<Vec<Vec<Metrics>>, Error> {
+        let trunks = self.grow(seed, course)?;
+        Ok(trunks.into_iter().map(|(_, history)| history.rows).collect())
     }
 }

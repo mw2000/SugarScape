@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
-use sugarscape_engine::{Action, Agent, Alone, Config, Simulation};
+use sugarscape_engine::{Action, Agent, Alone, Config, Intervention, Simulation};
 use sugarscape_learning::{Batch, Layout, Reward, Social};
 
 use crate::{Case, Random};
@@ -130,7 +130,7 @@ impl Rollout {
         if let Some(constitution) = &config.government {
             let policy = Case::reform(constitution, random);
             batch.enact(last, policy.clone()).expect("a lawful policy");
-            twins[last].enact(policy).expect("a lawful policy");
+            twins[last].intervene(&Intervention::Policy(policy)).expect("a lawful policy");
         }
         let ticks = random.within(1, 10);
         batch.advance(ticks).expect("few ticks");

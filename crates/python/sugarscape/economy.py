@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Unpack
 import pandas as pd
 
 from sugarscape import _native
+from sugarscape.interventions import Intervention, Policy
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -59,14 +60,40 @@ class Economy:
     def enact(self, **changes: Unpack[Government]) -> Economy:
         """Change the government's policy from the coming tick on, and return the economy itself.
 
-        What is not mentioned stays. The period, the mint, and the vote bind the government.
+        What is not mentioned stays. The period, the mint, and the vote bind the government. The
+        same as `intervene(Policy(...))`.
         """
-        policy = self.world.get("government")
-        if policy is None:
-            message = "there is no government; found the economy with government={}"
-            raise ValueError(message)
-        self._native.decree(json.dumps({**policy, **changes}))
+        return self.intervene(Policy(**changes))
+
+    def intervene(self, *changes: Intervention) -> Economy:
+        """Change the running economy from the coming tick on, and return the economy itself.
+
+        `sugarscape.interventions` lists what may change. A change the economy cannot take is
+        refused with the reason, and leaves it as it was; changes before it stay.
+
+        >>> reform = economy.fork().intervene(Productivity(20_000), DestroyCapital(5_000))
+        """
+        for change in changes:
+            self._native.intervene(json.dumps(change.native(self.world)))
         return self
+
+    def replay(self) -> Economy:
+        """Found the economy again and repeat every shock and intervention up to now.
+
+        The copy has no history. Its `fingerprint` equals this one's unless something outside the
+        recorded course changed the world, which nothing in this package can do. Forks of forks
+        replay the same way. A restored economy does not know its past and refuses.
+        """
+        return self._wrap(self._native.replay())
+
+    @property
+    def course(self) -> dict[str, list[dict[str, Any]]] | None:
+        """Every shock and intervention since the founding, by the ticks completed before it.
+
+        None for an economy restored from a snapshot.
+        """
+        course = self._native.course()
+        return None if course is None else json.loads(course)
 
     def history(self, metrics: Sequence[str] | None = None) -> pd.DataFrame:
         """Return what was observed so far, one row per observed tick.

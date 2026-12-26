@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sugarscape_engine::{
-    Action, Agent, Bank, Config, Firm, Flows, Government, Origin, Purpose, Simulation, Ties,
+    Action, Agent, Bank, Config, Credit, Firm, Flows, Intervention, Origin, Purpose, Simulation,
+    Ties,
 };
 
 /// The rules of `ARCHITECTURE.md`, written for obviousness: coordinates, maps, and full scans.
@@ -214,9 +215,41 @@ impl Oracle {
         Some(y * width + x)
     }
 
-    /// Put another policy into force.
-    pub fn enact(&mut self, policy: Government) {
-        self.config.government = Some(policy);
+    /// Take on a change that the engine accepted, and give the flows it causes.
+    pub fn intervene(&mut self, intervention: &Intervention) -> Flows {
+        let mut flows = Flows::default();
+        let industry = self.config.industry.as_mut();
+        match *intervention {
+            Intervention::Policy(ref policy) => self.config.government = Some(policy.clone()),
+            Intervention::Inheritance(inheritance) => self.config.inheritance = inheritance,
+            Intervention::Regrowth(regrowth) => self.config.regrowth = regrowth,
+            Intervention::Trade(trade) => self.config.trade = trade,
+            Intervention::Productivity(productivity) => {
+                industry.expect("an industry").productivity = productivity;
+            }
+            Intervention::Automation(automation) => {
+                industry.expect("an industry").automation = automation;
+            }
+            Intervention::Entry(entrants) => industry.expect("an industry").entrants = entrants,
+            Intervention::Lending { leverage, interest, collateral } => {
+                self.config.credit = Some(Credit {
+                    leverage,
+                    interest,
+                    collateral,
+                    ..self.config.credit.expect("a bank")
+                });
+            }
+            Intervention::Destruction(share) => {
+                // Closed firms have nothing; open ones keep one unit.
+                for firm in self.firms.iter_mut().filter(|firm| firm.capital >= 1) {
+                    let lost = u128::from(firm.capital) * u128::from(share) / 10_000;
+                    let lost = u64::try_from(lost).expect("a share").min(firm.capital - 1);
+                    firm.capital -= lost;
+                    flows.razed += lost;
+                }
+            }
+        }
+        flows
     }
 
     /// Harvest unless employed, eat, die, and inherit.

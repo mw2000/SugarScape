@@ -5,8 +5,8 @@ use sugarscape_engine::Simulation;
 use sugarscape_metrics::Metrics;
 use tracing::instrument;
 
-use crate::course::{Course, Trunk};
-use crate::{Arm, Error, Experiment, Manifest, Run};
+use crate::course::Course;
+use crate::{Error, Experiment, Manifest, Run};
 
 /// An experiment being executed into a directory.
 pub(crate) struct Study<'a> {
@@ -47,10 +47,8 @@ impl<'a> Study<'a> {
                 branch: experiment.branch,
                 checkpoint: experiment.checkpoint,
                 config: arm.config.clone(),
-                founding: experiment
-                    .reform(arm)
-                    .and_then(|_| experiment.arms[0].config.government.clone()),
                 shocks: arm.shocks.clone(),
+                interventions: arm.interventions.clone(),
                 runs: seeds
                     .iter_mut()
                     .map(|runs| runs[index].take().expect("one run per arm"))
@@ -63,29 +61,19 @@ impl<'a> Study<'a> {
         Ok(published)
     }
 
-    fn run_seed(&self, seed: u64) -> Result<Vec<Option<Run>>, Error> {
-        let Experiment { branch, arms, .. } = self.experiment;
-        let trunk = if *branch > 0 { Some(self.run_trunk(seed)?) } else { None };
-        arms.iter().map(|arm| self.run_arm(arm, seed, trunk.as_ref()).map(Some)).collect()
-    }
-
-    fn course(&self) -> Course<'a> {
-        Course::new(&[], self.experiment.ticks, self.experiment.checkpoint)
-    }
-
-    /// Simulate the shared past once.
+    /// Run every arm of a seed, then write their files.
     #[instrument(parent = None, skip(self), err)]
-    fn run_trunk(&self, seed: u64) -> Result<Trunk, Error> {
-        self.experiment.past(seed, self.course())
-    }
-
-    #[instrument(parent = None, skip(self, arm, trunk), err, fields(arm = %arm.name))]
-    fn run_arm(&self, arm: &Arm, seed: u64, trunk: Option<&Trunk>) -> Result<Run, Error> {
-        let (simulation, mut history) = self.experiment.live(arm, seed, trunk, self.course())?;
-        let files = self.directory.join(&arm.name);
-        Metrics::write_parquet(&files.join(format!("{seed}.parquet")), &history.rows)?;
-        fs::write(files.join(format!("{seed}.snapshot")), simulation.snapshot())?;
-        let last = history.rows.pop().expect("a run has at least one tick");
-        Ok(Run { seed, checkpoints: history.checkpoints, last })
+    fn run_seed(&self, seed: u64) -> Result<Vec<Option<Run>>, Error> {
+        let Experiment { ticks, checkpoint, .. } = *self.experiment;
+        let trunks = self.experiment.grow(seed, Course::new(ticks, checkpoint))?;
+        let arms = self.experiment.arms.iter().zip(trunks);
+        arms.map(|(arm, (simulation, mut history))| {
+            let files = self.directory.join(&arm.name);
+            Metrics::write_parquet(&files.join(format!("{seed}.parquet")), &history.rows)?;
+            fs::write(files.join(format!("{seed}.snapshot")), simulation.snapshot())?;
+            let last = history.rows.pop().expect("a run has at least one tick");
+            Ok(Some(Run { seed, checkpoints: history.checkpoints, last }))
+        })
+        .collect()
     }
 }

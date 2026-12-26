@@ -38,7 +38,7 @@ impl Workload {
         }
     }
 
-    fn config(self, agents: u32, side: u32) -> Config {
+    pub(crate) fn config(self, agents: u32, side: u32) -> Config {
         let mut config = Config { width: side, height: side, agents, ..Config::default() };
         match self {
             Self::Fixed => config.wealth = Config::WEALTH_MAX,
@@ -104,9 +104,14 @@ impl Benchmark {
     /// Cells per initial agent, on the default landscape's rules.
     const CELLS_PER_AGENT: u32 = 4;
 
+    /// Side of the smallest square map with enough cells for some founders.
+    pub(crate) fn side(agents: u32) -> Result<u32, Error> {
+        let cells = agents.checked_mul(Self::CELLS_PER_AGENT).ok_or("too many agents")?;
+        Ok(cells.isqrt() + u32::from(cells.isqrt().pow(2) < cells))
+    }
+
     pub(crate) fn run(&self) -> Result<Value, Error> {
-        let cells = self.agents.checked_mul(Self::CELLS_PER_AGENT).ok_or("too many agents")?;
-        let side = cells.isqrt() + u32::from(cells.isqrt().pow(2) < cells);
+        let side = Self::side(self.agents)?;
         let config = self.workload.config(self.agents, side);
         let phases = self.phases.then(Telemetry::phases);
 
@@ -190,7 +195,7 @@ impl Benchmark {
     }
 
     /// Resident memory now (`VmRSS:`) or at its peak so far (`VmHWM:`), where Linux reports it.
-    fn memory(field: &str) -> Option<u64> {
+    pub(crate) fn memory(field: &str) -> Option<u64> {
         let text = fs::read_to_string("/proc/self/status").ok()?;
         let line = text.lines().find_map(|line| line.strip_prefix(field))?;
         Some(line.split_whitespace().next()?.parse::<u64>().ok()? * 1024)

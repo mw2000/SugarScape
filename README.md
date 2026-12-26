@@ -58,15 +58,21 @@ never overwrites earlier results.
 An experiment is a TOML file: a shared `[world]`, then `[[arms]]` that
 override it or add shocks, or a `[sweep]` over settings. `branch = 100` runs
 one common past per seed and splits it at tick 100; from there arms may differ in
-shocks and tax policy. In an arm, `"government.transfer" = 0` changes one setting and
+shocks and in the settings a running world can change, which a study refuses to
+mix up with the others and names. In an arm, `"government.transfer" = 0` changes one setting and
 `government = { transfer = 0 }` replaces them all. The files in
 [`experiments/`](experiments) are examples, and
 [their notes](experiments/README.md) hold the results.
 
 Besides those tables a file sets `version = 1`, a `name`, `ticks` up to 100,000, the first `seed`, and
 `replications` up to 10,000 consecutive seeds, and may set `branch` and `checkpoint`, the ticks between
-recorded fingerprints (50). An arm has a `name`, a `world`, and `shocks = [{ tick = 100, amount = 4 }]`,
-the sugar removed per cell. The keys of `[world]` are the fields of the engine's `Config`, explained in
+recorded fingerprints (50). An arm has a `name`, a `world`, `shocks = [{ tick = 100, amount = 4 }]`,
+the sugar removed per cell, and `interventions`, changes to the running world at later ticks:
+`[{ tick = 150, world = { "industry.productivity" = 20000 }, destroy_capital = 5000 }]`. Arms that
+agree on every change up to a tick share their past up to it, so a branch can nest in another. ADR
+16 of [`ARCHITECTURE.md`](ARCHITECTURE.md) lists what may change while a world runs, and why the rest
+may not. `run` reports, for every outcome, a paired t test and its p-value adjusted by Holm's method
+for all the tests it prints. The keys of `[world]` are the fields of the engine's `Config`, explained in
 its Rust documentation and by `help(ss.World)` in Python, with the same names. Two commands print the
 reference from the code:
 
@@ -87,8 +93,9 @@ sugarscape-engine = { git = "https://github.com/mw2000/sugarscape" }
 
 ## What is guaranteed to repeat
 
-A world is a function of its settings, its seed, and the model version, `ss.MODEL_VERSION`.
-On any 64-bit little-endian machine, the same three give the same history, bit for bit and at every
+A world is a function of its settings, its seed, its interventions, and the model version,
+`ss.MODEL_VERSION`.
+On any 64-bit little-endian machine, the same four give the same history, bit for bit and at every
 tick:
 
 - with any number of workers or threads, and from Python or the command line, which share one

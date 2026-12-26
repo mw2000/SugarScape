@@ -1,12 +1,12 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use sugarscape_engine::{Config, Government, Simulation};
+use sugarscape_engine::{Config, Simulation};
 use sugarscape_metrics::Metrics;
 use tracing::instrument;
 
-use crate::course::Course;
-use crate::{Error, Shock};
+use crate::course::{Course, History};
+use crate::{Error, Shock, Timed};
 
 /// Identity of a state during a run.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub struct Run {
 
 /// All that is needed to understand, compare, and replay an arm.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Manifest {
     /// Version of the engine's transition.
     pub model: u32,
@@ -45,13 +46,13 @@ pub struct Manifest {
     pub branch: u32,
     /// Ticks between fingerprints.
     pub checkpoint: u32,
-    /// World. Its seed is replaced by each run's.
+    /// World as founded. Its seed is replaced by each run's.
     pub config: Config,
-    /// Policy before the branch, if the arm changed it there.
-    #[serde(default)]
-    pub founding: Option<Government>,
-    /// Action history.
+    /// Shocks, in tick order.
     pub shocks: Vec<Shock>,
+    /// Changes to the running world, in tick order.
+    #[serde(default)]
+    pub interventions: Vec<Timed>,
     /// One entry per seed.
     pub runs: Vec<Run>,
 }
@@ -86,13 +87,14 @@ impl Manifest {
 
     #[instrument(parent = None, skip_all, err, fields(arm = %self.arm, seed = run.seed))]
     fn replay_run(&self, run: &Run) -> Result<(), Error> {
-        let mut config = Config { seed: run.seed, ..self.config.clone() };
-        let mut course = Course::new(&self.shocks, self.ticks, self.checkpoint);
-        if self.founding.is_some() {
-            course.reform = self.config.government.as_ref().map(|policy| (self.branch, policy));
-            config.government.clone_from(&self.founding);
-        }
-        let history = course.follow(&mut Simulation::new(config)?)?;
+        let config = Config { seed: run.seed, ..self.config.clone() };
+        let course = Course {
+            shocks: &self.shocks,
+            interventions: &self.interventions,
+            ..Course::new(self.ticks, self.checkpoint)
+        };
+        let mut history = History::default();
+        course.follow(&mut Simulation::new(config)?, self.ticks, &mut history)?;
         if history.checkpoints.len() != run.checkpoints.len() {
             return Err(format!("seed {}: the manifest lacks checkpoints", run.seed).into());
         }

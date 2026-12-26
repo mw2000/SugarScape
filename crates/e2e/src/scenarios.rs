@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use parquet::file::reader::{FileReader as _, SerializedFileReader};
 use serde_json::Value;
-use sugarscape_engine::{Agent, Config, Flows, Government, Origin, Simulation};
-use sugarscape_experiments::Manifest;
+use sugarscape_engine::{Agent, Config, Flows, Government, Intervention, Origin, Simulation};
+use sugarscape_experiments::{Manifest, Timed};
 use sugarscape_metrics::{Metrics, Paired, Values};
 
 use crate::Program;
@@ -73,11 +73,12 @@ shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
 "#;
 
 impl Scenarios {
-    const ALL: [(&str, fn()); 12] = [
+    const ALL: [(&str, fn()); 13] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
         ("reform", Self::arms_can_change_policy_at_the_branch),
+        ("nested", Self::nested_branches_replay),
         ("replay", Self::replay_locates_divergence),
         ("sweep", Self::sweep_covers_every_combination),
         ("refusals", Self::bad_input_is_refused_without_traces),
@@ -289,20 +290,15 @@ impl Scenarios {
             Manifest::load(&program.directory.join("results/study").join(arm)).expect("a manifest")
         };
         let (control, reformed) = (load("control"), load("reform"));
-        assert_eq!(control.founding, None);
-        assert_eq!(reformed.founding, control.config.government);
+        assert_eq!(control.interventions, []);
+        assert_eq!(reformed.config, control.config, "a branched arm lives in the control's world");
         let old = control.config.government.clone().expect("a government");
         let new = Government { transfer: 900, sales_tax: 0, ..old };
-        assert_eq!(reformed.config.government.as_ref(), Some(&new), "other settings stay");
+        let policy = Timed { tick: 12, intervention: Intervention::Policy(new.clone()) };
+        assert_eq!(reformed.interventions, [policy], "other settings stay");
         for run in &reformed.runs {
-            let config = Config { seed: run.seed, ..control.config.clone() };
-            let mut simulation = Simulation::new(config).expect("a valid world");
-            for tick in 0..25 {
-                if tick == 12 {
-                    simulation.enact(new.clone()).expect("a policy within bounds");
-                }
-                let _ = simulation.step(0).expect("a valid step");
-            }
+            let changes = [(12, Intervention::Policy(new.clone()))];
+            let simulation = Self::straight(&control.config, run.seed, 25, &changes);
             let file = format!("results/study/reform/{}.snapshot", run.seed);
             let bytes = fs::read(program.directory.join(file)).expect("a snapshot");
             assert!(bytes == simulation.snapshot(), "seed {} took another course", run.seed);
@@ -311,19 +307,27 @@ impl Scenarios {
         assert_eq!(control.runs[0].checkpoints[0], reformed.runs[0].checkpoints[0]);
 
         let _ = program.succeed(&["replay", "results/study/reform"]);
-        // Without the first policy the manifest tells another history.
+        // Without the reform the manifest tells another history.
         let path = program.directory.join("results/study/reform/manifest.json");
         let text = fs::read_to_string(&path).expect("a manifest");
         let mut manifest: Value = serde_json::from_str(&text).expect("JSON");
-        manifest["founding"] = Value::Null;
+        manifest["interventions"] = Value::Array(Vec::new());
         fs::write(&path, manifest.to_string()).expect("writable");
         assert_eq!(program.run(&["replay", "results/study/reform"]).code, Some(1));
+        // A manifest from before interventions is refused, not misread.
+        manifest["founding"] = Value::Null;
+        fs::write(&path, manifest.to_string()).expect("writable");
+        let refused = program.run(&["replay", "results/study/reform"]);
+        assert!(refused.stderr.contains("unknown field `founding`"), "{}", refused.stderr);
 
         // What a running world cannot take on, and a path that leads nowhere.
         for (path, value, reason) in [
-            ("government.period", "3", "branched arms may differ only"),
-            ("government.mint", "3", "branched arms may differ only"),
-            ("wealth", "3", "branched arms may differ only"),
+            ("government.period", "3", "bind a government"),
+            ("government.mint", "3", "bind a government"),
+            ("wealth", "3", "wealth is structural"),
+            ("industry.capital", "3", "industry.capital is structural"),
+            ("credit.reserve", "3", "credit.reserve is structural"),
+            ("ties", "\"index\"", "ties is structural"),
             ("wealth.most", "3", "wealth.most is not a setting"),
             ("government.tax", "3", "unknown field"),
         ] {
@@ -336,7 +340,120 @@ impl Scenarios {
         // A vote moves the tax before the branch, so an arm cannot say what to keep.
         Self::design(&program, &format!("branch = 12\n{DESIGN}{reform}"));
         let refused = program.run(&["run", "design.toml", "--out", "refused"]);
-        assert!(refused.stderr.contains("holds no votes"), "{}", refused.stderr);
+        assert!(refused.stderr.contains("holds votes"), "{}", refused.stderr);
+    }
+
+    /// A world that runs from tick zero and takes on each change at its tick.
+    fn straight(
+        config: &Config,
+        seed: u64,
+        ticks: u32,
+        changes: &[(u32, Intervention)],
+    ) -> Simulation {
+        let mut simulation = Simulation::new(Config { seed, ..config.clone() }).expect("a world");
+        for tick in 0..ticks {
+            for (_, change) in changes.iter().filter(|(at, _)| *at == tick) {
+                let _ = simulation.intervene(change).expect("a change the world can take");
+            }
+            let _ = simulation.step(0).expect("a valid step");
+        }
+        simulation
+    }
+
+    /// Arms that agree up to a tick share their past up to it, however deep the branches nest, and
+    /// each replays from tick zero.
+    fn nested_branches_replay() {
+        let program = Program::new("nested");
+        let unvoted = DESIGN.replace("vote = { step = 500, by = \"person\" }\n", "");
+        let (world, _) = unvoted.split_once("[[arms]]").expect("arms");
+        let arms = r#"
+[[arms]]
+name = "control"
+
+[[arms]]
+name = "ruin"
+interventions = [{ tick = 12, destroy_capital = 5000 }]
+
+[[arms]]
+name = "ruin-cheap"
+interventions = [
+    { tick = 12, destroy_capital = 5000 },
+    { tick = 18, world = { "credit.interest" = 100, "industry.productivity" = 20000 } },
+]
+
+[[arms]]
+name = "ruin-cheap-heirless"
+interventions = [
+    { tick = 12, destroy_capital = 5000 },
+    { tick = 18, world = { "credit.interest" = 100, "industry.productivity" = 20000 } },
+    { tick = 21, world = { inheritance = false, regrowth = 2, trade = 0, "industry.entrants" = 3 } },
+]
+"#;
+        for (branch, out) in [(0, "straight"), (12, "branched")] {
+            Self::design(&program, &format!("branch = {branch}\n{world}{arms}"));
+            let _ = program.succeed(&["run", "design.toml", "--out", out]);
+        }
+        let results = |out: &str| {
+            let mut files = program.files(out);
+            files.retain(|(path, _)| path.extension().is_some_and(|e| e != "json" && e != "toml"));
+            files
+        };
+        assert_eq!(results("straight").len(), 40);
+        assert!(results("straight") == results("branched"), "sharing a past changed a result");
+
+        let ruin = Intervention::Destruction(5000);
+        let cheap = [
+            Intervention::Productivity(20000),
+            Intervention::Lending { leverage: 3, interest: 100, collateral: 5000 },
+        ];
+        let heirless = [
+            Intervention::Inheritance(false),
+            Intervention::Regrowth(2),
+            Intervention::Trade(0),
+            Intervention::Entry(3),
+        ];
+        let deepest: Vec<(u32, Intervention)> = std::iter::once((12, ruin))
+            .chain(cheap.iter().map(|change| (18, change.clone())))
+            .chain(heirless.iter().map(|change| (21, change.clone())))
+            .collect();
+        let manifest = |arm: &str| {
+            let directory = program.directory.join("branched/study").join(arm);
+            Manifest::load(&directory).expect("a manifest")
+        };
+        let recorded: Vec<(u32, Intervention)> = manifest("ruin-cheap-heirless")
+            .interventions
+            .into_iter()
+            .map(|change| (change.tick, change.intervention))
+            .collect();
+        assert_eq!(recorded, deepest, "the manifest names every change");
+        for run in &manifest("ruin-cheap-heirless").runs {
+            let simulation = Self::straight(&manifest("control").config, run.seed, 25, &deepest);
+            let file = format!("branched/study/ruin-cheap-heirless/{}.snapshot", run.seed);
+            let bytes = fs::read(program.directory.join(file)).expect("a snapshot");
+            assert!(bytes == simulation.snapshot(), "seed {} took another course", run.seed);
+        }
+        let fingerprints = |arm: &str| manifest(arm).runs[0].checkpoints.clone();
+        assert_eq!(fingerprints("control")[0], fingerprints("ruin")[0], "shared until tick 12");
+        assert!(fingerprints("control")[1] != fingerprints("ruin")[1], "the ruin did nothing");
+        for arm in ["control", "ruin", "ruin-cheap", "ruin-cheap-heirless"] {
+            let _ = program.succeed(&["replay", &format!("branched/study/{arm}")]);
+        }
+
+        // Changes that need a new world are refused with the reason, and so is a ruin of firms
+        // that do not exist.
+        for (change, reason) in [
+            ("{ tick = 14, world = { capacity = 9 } }", "capacity is structural"),
+            ("{ tick = 30, destroy_capital = 10 }", "outside the branch and the last tick"),
+            ("{ tick = 3, destroy_capital = 10 }", "outside the branch and the last tick"),
+            ("{ tick = 14, destroy_capital = 10001 }", "at most 10000"),
+            ("{ tick = 14, world = { regrowth = 0 } }", "regrowth must be in 1..=capacity"),
+        ] {
+            let arm = format!("[[arms]]\nname = \"bad\"\ninterventions = [{change}]\n");
+            Self::design(&program, &format!("branch = 12\n{world}{arm}"));
+            let refused = program.run(&["run", "design.toml", "--out", "refused"]);
+            assert_eq!(refused.code, Some(1), "{change}");
+            assert!(refused.stderr.contains(reason), "{change}: {}", refused.stderr);
+        }
     }
 
     fn replay_locates_divergence() {
@@ -756,10 +873,11 @@ impl Scenarios {
             output.stderr.lines().map(|line| serde_json::from_str(line).expect("JSON")).collect();
         let closed: Vec<_> =
             lines.iter().filter(|line| line["fields"]["message"] == "close").collect();
-        assert_eq!(closed.len(), 10, "one closed root span per arm and seed: {}", output.stderr);
+        // The arms of a seed share their work, so the seed is the unit.
+        assert_eq!(closed.len(), 5, "one closed root span per seed: {}", output.stderr);
         for line in closed {
-            assert_eq!(line["span"]["name"], "run_arm");
-            assert!(line["span"]["seed"].is_u64() && line["span"]["arm"].is_string());
+            assert_eq!(line["span"]["name"], "run_seed");
+            assert!(line["span"]["seed"].is_u64());
             assert!(line["fields"]["time.busy"].is_string());
         }
 

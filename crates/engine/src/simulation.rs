@@ -618,7 +618,7 @@ impl Simulation {
 
     /// Recount everything, and reconcile each account on its own with the recorded flows.
     #[instrument(level = "trace", skip_all)]
-    fn audit(&mut self, flows: &Flows) {
+    pub(crate) fn audit(&mut self, flows: &Flows) {
         let (opening, closing, money) = (self.ledger, self.count(), &flows.money);
         for good in 0..2 {
             assert_eq!(
@@ -653,7 +653,7 @@ impl Simulation {
             (
                 "capital",
                 opening.capital + flows.invested.iter().chain(&flows.staked).sum::<u64>(),
-                closing.capital + flows.worn + flows.scrapped,
+                closing.capital + flows.worn + flows.scrapped + flows.razed,
             ),
             (
                 "cash",

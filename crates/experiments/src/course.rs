@@ -1,10 +1,10 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use sugarscape_engine::{Config, Government, Simulation};
+use sugarscape_engine::{Config, Simulation};
 use sugarscape_metrics::Metrics;
 
-use crate::{Arm, Checkpoint, Error, Experiment, Shock};
+use crate::{Arm, Checkpoint, Error, Experiment, Shock, Timed};
 
 /// What a stretch of simulation left behind.
 #[derive(Clone, Default)]
@@ -17,8 +17,7 @@ pub(crate) struct History {
 #[derive(Clone, Copy)]
 pub(crate) struct Course<'a> {
     pub(crate) shocks: &'a [Shock],
-    /// Another policy, and the tick after which it holds.
-    pub(crate) reform: Option<(u32, &'a Government)>,
+    pub(crate) interventions: &'a [Timed],
     pub(crate) end: u32,
     /// Ticks between fingerprints. Zero takes none.
     pub(crate) checkpoint: u32,
@@ -29,22 +28,40 @@ pub(crate) struct Course<'a> {
 }
 
 impl<'a> Course<'a> {
-    pub(crate) fn new(shocks: &'a [Shock], end: u32, checkpoint: u32) -> Self {
-        Self { shocks, reform: None, end, checkpoint, every: 1, stop: None }
+    pub(crate) fn new(end: u32, checkpoint: u32) -> Self {
+        Self { shocks: &[], interventions: &[], end, checkpoint, every: 1, stop: None }
     }
 
-    /// Step until the end.
-    pub(crate) fn follow(&self, simulation: &mut Simulation) -> Result<History, Error> {
-        let mut history = History::default();
-        while simulation.tick() < self.end {
+    /// The course of an arm.
+    pub(crate) fn of(self, arm: &'a Arm) -> Self {
+        Self { shocks: &arm.shocks, interventions: &arm.interventions, ..self }
+    }
+
+    /// What reaches the world after some completed ticks.
+    fn at(&self, tick: u32) -> (u32, &'a [Timed]) {
+        let shock = self.shocks.iter().find(|shock| shock.tick == tick);
+        let first = self.interventions.partition_point(|change| change.tick < tick);
+        let last = self.interventions.partition_point(|change| change.tick <= tick);
+        (shock.map_or(0, |shock| shock.amount), &self.interventions[first..last])
+    }
+
+    /// Step until the end, or until an earlier tick, and write down what a straight run would.
+    pub(crate) fn follow(
+        &self,
+        simulation: &mut Simulation,
+        until: u32,
+        history: &mut History,
+    ) -> Result<(), Error> {
+        assert!(until <= self.end, "a course ends at its end");
+        while simulation.tick() < until {
             if self.stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
                 return Err("stopped".into());
             }
-            if let Some((_, policy)) = self.reform.filter(|(tick, _)| *tick == simulation.tick()) {
-                simulation.enact(policy.clone())?;
+            let (shock, changes) = self.at(simulation.tick());
+            for change in changes {
+                simulation.intervene(&change.intervention)?;
             }
-            let shock = self.shocks.iter().find(|shock| shock.tick == simulation.tick());
-            let flows = simulation.step(shock.map_or(0, |shock| shock.amount))?;
+            let flows = simulation.step(shock)?;
             let tick = simulation.tick();
             let is_last = tick == self.end;
             if is_last || tick.is_multiple_of(self.every) {
@@ -55,52 +72,82 @@ impl<'a> Course<'a> {
                 history.checkpoints.push(Checkpoint { tick, fingerprint });
             }
         }
-        Ok(history)
+        Ok(())
     }
 }
 
-/// A seed's past before its arms part.
+/// A world and what it left behind.
 pub(crate) type Trunk = (Simulation, History);
 
 impl Experiment {
-    /// Live through what all arms of a seed share.
-    pub(crate) fn past(&self, seed: u64, course: Course<'_>) -> Result<Trunk, Error> {
-        let mut simulation = Simulation::new(Config { seed, ..self.arms[0].config.clone() })?;
-        let mut history = Course { end: self.branch, ..course }.follow(&mut simulation)?;
-        // The branch point is written down only if a straight run would have done so.
-        if course.checkpoint > 0 && !self.branch.is_multiple_of(course.checkpoint) {
-            history.checkpoints.pop();
+    /// Live through every arm of a seed. With a branch, arms share every stretch of the past on
+    /// which their courses agree, so an arm that changes later than another branches off it.
+    /// Gives the arms in order.
+    pub(crate) fn grow(&self, seed: u64, course: Course<'_>) -> Result<Vec<Trunk>, Error> {
+        let courses: Vec<Course<'_>> = self.arms.iter().map(|arm| course.of(arm)).collect();
+        let found = |arm: &Arm| Simulation::new(Config { seed, ..arm.config.clone() });
+        if self.branch == 0 {
+            return self
+                .arms
+                .iter()
+                .zip(&courses)
+                .map(|(arm, course)| {
+                    let (mut simulation, mut history) = (found(arm)?, History::default());
+                    course.follow(&mut simulation, course.end, &mut history)?;
+                    Ok((simulation, history))
+                })
+                .collect();
         }
-        if !self.branch.is_multiple_of(course.every) {
-            history.rows.pop();
+        let mut done: Vec<Option<Trunk>> = self.arms.iter().map(|_| None).collect();
+        let everyone: Vec<usize> = (0..self.arms.len()).collect();
+        let mut pending = vec![(found(&self.arms[0])?, History::default(), everyone)];
+        while let Some((mut simulation, mut history, group)) = pending.pop() {
+            let leader = courses[group[0]];
+            let split = Self::divergence(&courses, &group, simulation.tick(), course.end);
+            leader.follow(&mut simulation, split.unwrap_or(course.end), &mut history)?;
+            let Some(split) = split else {
+                let (&last, others) = group.split_last().expect("a group has arms");
+                for &arm in others {
+                    done[arm] = Some((simulation.clone(), history.clone()));
+                }
+                done[last] = Some((simulation, history));
+                continue;
+            };
+            // Arms that meet the same at the split stay together.
+            let mut parts: Vec<Vec<usize>> = Vec::new();
+            for &arm in &group {
+                let same = parts
+                    .iter_mut()
+                    .find(|part| courses[part[0]].at(split) == courses[arm].at(split));
+                match same {
+                    Some(part) => part.push(arm),
+                    None => parts.push(vec![arm]),
+                }
+            }
+            assert!(parts.len() > 1, "arms part where their courses diverge");
+            let (last, others) = parts.split_last().expect("a split has parts");
+            for part in others {
+                pending.push((simulation.clone(), history.clone(), part.clone()));
+            }
+            pending.push((simulation, history, last.clone()));
         }
-        Ok((simulation, history))
+        Ok(done.into_iter().map(|trunk| trunk.expect("every arm ran")).collect())
     }
 
-    /// Live through one arm, from the shared past if there is one.
-    pub(crate) fn live(
-        &self,
-        arm: &Arm,
-        seed: u64,
-        trunk: Option<&Trunk>,
-        course: Course<'_>,
-    ) -> Result<Trunk, Error> {
-        let (mut simulation, mut history) = match trunk {
-            Some(trunk) => trunk.clone(),
-            None => (Simulation::new(Config { seed, ..arm.config.clone() })?, History::default()),
-        };
-        let reform = self.reform(arm).map(|policy| (self.branch, policy));
-        let rest = Course { shocks: &arm.shocks, reform, ..course }.follow(&mut simulation)?;
-        history.rows.extend(rest.rows);
-        history.checkpoints.extend(rest.checkpoints);
-        Ok((simulation, history))
-    }
-
-    /// The policy an arm brings in at the branch, if it differs from the shared past's.
-    pub(crate) fn reform<'a>(&self, arm: &'a Arm) -> Option<&'a Government> {
-        let policy = arm.config.government.as_ref();
-        policy
-            .filter(|_| self.branch > 0 && arm.config.government != self.arms[0].config.government)
+    /// The first tick from `from` at which some arms of the group meet another course.
+    fn divergence(courses: &[Course<'_>], group: &[usize], from: u32, end: u32) -> Option<u32> {
+        let ticks = group.iter().flat_map(|&arm| {
+            let course = courses[arm];
+            let shocks = course.shocks.iter().map(|shock| shock.tick);
+            shocks.chain(course.interventions.iter().map(|change| change.tick))
+        });
+        let mut ticks: Vec<u32> = ticks.filter(|tick| (from..end).contains(tick)).collect();
+        ticks.sort_unstable();
+        ticks.dedup();
+        let leader = courses[group[0]];
+        ticks
+            .into_iter()
+            .find(|&tick| group.iter().any(|&arm| courses[arm].at(tick) != leader.at(tick)))
     }
 
     /// Do some work for every seed. Workers take whole seeds, so scheduling cannot reach any

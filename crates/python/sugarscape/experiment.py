@@ -146,6 +146,7 @@ def experiment(
     parameters: Mapping[str, Sequence[Any]] | None = None,
     branch: int = 0,
     shocks: Mapping[str, Mapping[int, int]] | None = None,
+    interventions: Mapping[str, Mapping[int, Mapping[str, Any]]] | None = None,
     seed: int = 1,
     metrics: Sequence[str] | None = None,
     every: int = 1,
@@ -158,9 +159,16 @@ def experiment(
     reaches into an institution: `"government.sales_tax"` keeps the government's other settings.
 
     Arms with the same seed share all random draws that both of them make, which usually narrows the
-    interval of their difference. With a `branch`, they also share one past up to that tick. They
-    may then differ in the rates and transfers of the government, and in `shocks`: for an arm, the
-    units destroyed on every cell by tick.
+    interval of their difference. With a `branch`, they also share one past up to that tick, and
+    then the settings in which an arm differs come into force: rates and transfers of the
+    government, inheritance, regrowth, trade, `industry.productivity`, `industry.automation`,
+    `industry.entrants`, and the `credit` terms other than the reserve. Any other difference is
+    refused with its name.
+
+    `shocks` gives, for an arm, the units destroyed on every cell by tick. `interventions` gives,
+    for an arm, the settings that change by tick, by the same names, and `"destroy_capital"`, the
+    share of every firm's capital destroyed in basis points. Arms that agree on every change up to
+    a tick share their past up to it, so an arm whose changes extend another's branches off it.
 
     Observes every so many ticks and always the last. Without a choice of `metrics` observes those
     that some arm gives a meaning. Choose `metrics` and `every` to save memory in a large study. The
@@ -178,8 +186,8 @@ def experiment(
     if not changes:
         message = "an experiment needs at least one arm"
         raise ValueError(message)
-    if unknown := set(shocks or {}) - set(changes):
-        message = f"shocks for unknown arms: {sorted(unknown)}"
+    if unknown := (set(shocks or {}) | set(interventions or {})) - set(changes):
+        message = f"shocks or interventions for unknown arms: {sorted(unknown)}"
         raise ValueError(message)
     design = {
         "version": 1,
@@ -197,6 +205,10 @@ def experiment(
                     {"tick": tick, "amount": amount}
                     for tick, amount in sorted((shocks or {}).get(name, {}).items())
                 ],
+                "interventions": [
+                    _change(tick, change)
+                    for tick, change in sorted((interventions or {}).get(name, {}).items())
+                ],
             }
             for name, change in changes.items()
         ],
@@ -212,6 +224,15 @@ def experiment(
         index=pd.Index(changes, name="arm"),
     )
     return Results(data, settings)
+
+
+def _change(tick: int, change: Mapping[str, Any]) -> dict[str, Any]:
+    """Write one tick's changes as an experiment file does."""
+    world = {key: value for key, value in change.items() if key != "destroy_capital"}
+    written: dict[str, Any] = {"tick": tick, "world": world}
+    if "destroy_capital" in change:
+        written["destroy_capital"] = change["destroy_capital"]
+    return written
 
 
 def _combinations(parameters: Mapping[str, Sequence[Any]]) -> dict[str, dict[str, Any]]:

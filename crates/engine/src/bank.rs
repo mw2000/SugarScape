@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
 
-use crate::{Agent, Firm, Flows, Government, Industry, Money, Simulation};
+use crate::{Agent, Config, Firm, Flows, Government, Industry, Money, Simulation};
 
 /// A bank that lends to firms by creating money. Rates are in basis points.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -43,9 +43,10 @@ impl Credit {
         u64::try_from(line).expect("no more than the room")
     }
 
-    /// Most loans and uncovered losses the bank can ever have together.
+    /// Most loans and uncovered losses the bank can ever have together, whatever leverage an
+    /// intervention gives it.
     pub(crate) fn limit(&self) -> u64 {
-        u64::from(self.reserve) * u64::from(self.leverage)
+        u64::from(self.reserve) * u64::from(Config::LEVERAGE_MAX)
     }
 }
 

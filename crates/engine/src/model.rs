@@ -152,6 +152,9 @@ pub struct Flows {
     pub worn: u64,
     /// Sink: capital of closing firms.
     pub scrapped: u64,
+    /// Sink: capital destroyed by an intervention between ticks.
+    #[serde(default)]
+    pub razed: u64,
     /// Money buyers paid sellers for each good, before tax. A transfer.
     pub revenue: Basket,
     /// Public accounts and estates.

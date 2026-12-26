@@ -98,9 +98,16 @@ impl Industry {
         profit * u128::from(self.patience) >= scale * u128::from(price) * u128::from(capital)
     }
 
-    /// Most units one firm can make in a tick in a world of this size.
+    /// Most units one firm can make in a tick in a world of this size, whatever technology an
+    /// intervention gives it.
     pub(crate) fn output_max(&self, cells: u32) -> u64 {
-        self.parts(cells.into(), Config::CAPITAL_MAX.into(), Config::TICKS_MAX) / Self::SCALE
+        let best = Self {
+            productivity: Config::PRODUCTIVITY_MAX,
+            automation: Government::WHOLE,
+            arrival: 0,
+            ..*self
+        };
+        best.parts(cells.into(), Config::CAPITAL_MAX.into(), Config::TICKS_MAX) / Self::SCALE
     }
 }
 

@@ -12,7 +12,9 @@ mod comparison;
 mod course;
 
 mod experiment;
-pub use experiment::{Arm, Experiment, Shock};
+pub use experiment::{Arm, Experiment, Shock, Timed};
+
+mod fork;
 
 mod manifest;
 pub use manifest::{Checkpoint, Manifest, Run};

@@ -35,7 +35,14 @@ economy.land, economy.treasury, economy.world  # goods on the map, money, settin
 
 keep, abolish = economy.fork(), economy.fork().enact(income_tax=[])
 keep.run(100), abolish.run(100)  # the same past, another policy
+
+ruin = keep.fork().intervene(ss.DestroyCapital(5_000), ss.Lending(interest=100)).run(50)
+ruin.replay().fingerprint == ruin.fingerprint  # forks of forks repeat from the founding
 ```
+
+`ss.Policy`, `ss.Inheritance`, `ss.Regrowth`, `ss.Trade`, `ss.Productivity`, `ss.Automation`,
+`ss.Entry`, `ss.Lending`, and `ss.DestroyCapital` are the changes a running economy can take. Everything else, such
+as the map, traits, or which institutions exist, shaped the world from its founding and needs a new one.
 
 Settings have the names of `[world]` in an [experiment file][experiments]. `help(ss.World)`,
 `help(ss.Government)`, `help(ss.Market)`, `help(ss.Industry)`, and `help(ss.Credit)` explain them,
@@ -58,13 +65,15 @@ results.data  # one row per arm, seed, and tick
 ```
 
 `arms` names versions one by one, `"government.transfer"` reaches into an institution, and `branch`
-gives all arms of a seed a common past. A branched arm may change the rates and transfers of a government
-without a vote, and `shocks`; other settings shape a world from its start.
+gives all arms of a seed a common past. From the branch an arm takes the settings in which it differs,
+if a running world can take them, and `shocks` and `interventions` by tick after that; arms that agree
+up to a tick share their past up to it.
 
 A world is one observation. Its people and ticks depend on each other, so every interval is over worlds.
 Statistics that do not exist, such as the Gini coefficient of nobody, are missing; `worlds` and `pairs`
 in a summary say how many were left. Where worlds die out, differences describe joint survivors.
-Intervals are not corrected for looking at several outcomes.
+`p` tests each difference against zero, and `p_holm` adjusts it by Holm's method for every difference in
+the summary; the intervals are not adjusted.
 
 [`ss.METRICS`][metrics] lists what is observed. `Results.data` is an ordinary data frame, so Polars, `DuckDB`,
 and anything that reads Parquet or CSV can take it. The [notebooks][notebooks] use it to answer questions from inequality to credit.
