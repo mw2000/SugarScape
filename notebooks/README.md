@@ -18,4 +18,4 @@ pip install './crates/python[plot]' jupyterlab
 jupyter lab notebooks
 ```
 
-The numbers in the text belong to model version 6. CI runs every notebook but does not compare them.
+The numbers in the text of 1 to 6 belong to model version 8, and those of the others to version 6. CI runs every notebook but does not compare them.

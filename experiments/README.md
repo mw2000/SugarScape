@@ -11,6 +11,30 @@ corrected for looking at several outcomes, and one horizon was examined unless
 stated. The expectations were written down after the runs and are not
 preregistered.
 
+## Which way people turn
+
+Often several cells in sight are equally good and equally near. Until model version 8 the one with the
+lowest index won. On a map without clusters, with one good, that pushed the mean person almost four rows toward the first
+within 50 ticks (30 worlds, seeds 101 to 130). Now a draw decides, for each person and tick anew, and
+`ties = "index"` brings the old rule back.
+
+**This changed results, and earlier versions of this page were wrong.** With the old rule, varied sight
+seemed to lower the Gini coefficient by 0.019, and clustering the land to raise it by 0.11. The first is a
+rise of 0.034, and of the second 0.009 remains. The three studies that follow have been run again with the draw.
+
+We ran nine later studies under both rules: trade, inheritance, basic income, funding, credit, automation,
+competition, governance, and `ages-tax.toml`. They keep the old rule in their files, so their tables can
+still be reproduced. Their main conclusions hold, with these differences under the draw:
+
+- Inheritance adds 432 ± 56 survivors instead of 382 ± 12.
+- Funding: the wealth tax no longer lowers the Gini of cash (+0.002 ± 0.009 instead of -0.011 ± 0.010), and
+  the sales tax no longer costs survivors (-8 ± 19 instead of -25 ± 16).
+- With free firms, the median person loses 51 ± 7 goods to machines at tick 300 instead of 30 ± 8.
+
+The reform study has the same design as the [notebook on reform](../notebooks/5_reform.ipynb), which uses the draw:
+there abolishing the tax makes cash more equal, but no longer clearly goods (-0.003 ± 0.005). `ages.toml`,
+`ages-firms.toml`, `ages-competition.toml`, `ages-governance.toml` and `scales.toml` have been run only under the old rule.
+
 ## Inequality: `inequality.toml`
 
 **Question.** Does inequality emerge among equally endowed agents, and how
@@ -26,17 +50,15 @@ priorities are the same in every arm of a seed.
 
 | Arm | Survivors | Gini | Theil |
 | --- | ---: | ---: | ---: |
-| homogeneous | 170.8 | 0.364 | 0.222 |
-| vision | -20.2 ± 2.7 | -0.019 ± 0.010 | -0.026 ± 0.010 |
-| metabolism | +30.6 ± 2.8 | +0.026 ± 0.010 | +0.086 ± 0.011 |
-| both | +14.6 ± 3.5 | -0.003 ± 0.010 | +0.038 ± 0.012 |
+| homogeneous | 218.8 | 0.254 | 0.108 |
+| vision | +8.6 ± 2.9 | +0.034 ± 0.006 | +0.030 ± 0.005 |
+| metabolism | +9.9 ± 3.9 | +0.119 ± 0.010 | +0.143 ± 0.009 |
+| both | -6.5 ± 3.7 | +0.106 ± 0.009 | +0.122 ± 0.009 |
 
-**Result.** Identical agents reach a Gini of 0.36 from place and competition
-alone. Varying metabolism raises both measures. Varying vision lowers them,
-against the expectation, while fewer agents survive. That fits short-sighted
-agents starving and leaving the sample, but this design does not test it. With
-both, the Gini shows no clear change while the Theil index rises, so the answer
-depends on the measure.
+**Result.** Identical agents reach a Gini of 0.25 from place and competition
+alone. Varying either trait raises both measures, as expected, and metabolism matters
+over three times as much as sight. Varying both adds no more than varying
+metabolism alone.
 
 ## Geography: `geography.toml`
 
@@ -50,11 +72,11 @@ arrangement.
 
 | Arm | Survivors | Gini | Mean wealth |
 | --- | ---: | ---: | ---: |
-| scattered | 335.5 | 0.250 | 33.2 |
-| peaks | -164.7 ± 2.8 | +0.114 ± 0.007 | +0.7 ± 0.7 |
+| scattered | 338.4 | 0.245 | 31.3 |
+| peaks | -119.6 ± 3.2 | +0.009 ± 0.007 | +16.0 ± 0.9 |
 
-**Result.** Clustering halves the number of survivors and raises the Gini by
-0.11, while mean wealth among survivors barely moves. The design does not
+**Result.** Clustering costs a third of the survivors and leaves the others half as
+rich again. Against the expectation, it barely changes how equal they are. The design does not
 follow individuals, so it says nothing about mobility.
 
 ## Drought: `drought.toml`
@@ -69,12 +91,12 @@ ticks. Outcomes are read 90 ticks after the drought ends.
 
 | Arm | Survivors | Gini | Mean wealth |
 | --- | ---: | ---: | ---: |
-| undisturbed | 154.7 | 0.378 | 151.7 |
-| drought | -6.5 ± 0.9 | -0.006 ± 0.004 | -2.9 ± 1.1 |
+| undisturbed | 166.6 | 0.363 | 181.6 |
+| drought | -4.4 ± 0.9 | +0.002 ± 0.004 | -7.8 ± 1.0 |
 
-**Result.** About 4% of the population is lost and stays lost, since nobody is
-born. The Gini falls slightly, which should not be read as an improvement: the
-dead are no longer counted.
+**Result.** About 3% of the population is lost and stays lost, since nobody is
+born, and the rest are 4% poorer. The Gini shows no clear change, but the dead are no longer
+counted in it.
 
 ## Scarcity: `scarcity.toml`
 
