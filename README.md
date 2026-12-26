@@ -33,7 +33,7 @@ results.plot("gini")
 ```
 
 This runs 60 worlds, compares them seed by seed, and shows that clustering the same land into two peaks
-kills more people and makes the rest less equal. The [notebooks](notebooks/README.md) take six such
+kills more people and makes the rest less equal. The [notebooks](notebooks/README.md) take such
 questions further, and [`crates/python`](crates/python/README.md) explains the interface, including
 Gymnasium and PettingZoo environments.
 

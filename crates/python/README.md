@@ -66,7 +66,7 @@ in a summary say how many were left. Where worlds die out, differences describe 
 Intervals are not corrected for looking at several outcomes.
 
 [`ss.METRICS`][metrics] lists what is observed. `Results.data` is an ordinary data frame, so Polars, `DuckDB`,
-and anything that reads Parquet or CSV can take it. The [notebooks][notebooks] work through six questions.
+and anything that reads Parquet or CSV can take it. The [notebooks][notebooks] use it to answer questions from inequality to credit.
 
 [experiments]: https://github.com/mw2000/sugarscape/tree/main/experiments
 [metrics]: https://github.com/mw2000/sugarscape/blob/main/crates/metrics/README.md

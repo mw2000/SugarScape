@@ -1,7 +1,8 @@
 # Notebooks
 
-Six questions, each answered with a few lines of Python, a table, a figure, and what the answer does not
-show. All of them run in under ten seconds on four hardware threads.
+Questions, each answered with a few lines of Python, tables, figures with 95% intervals over worlds, and
+what the answer does not show. On four hardware threads the first six run in under ten seconds each, and
+the others in under half a minute.
 
 1. [Does inequality emerge among equals?](1_inequality.ipynb)
 2. [Is it an advantage to be born on rich land?](2_geography.ipynb)
@@ -9,6 +10,8 @@ show. All of them run in under ten seconds on four hardware threads.
 4. [Does inheritance keep families rich?](4_inheritance.ipynb)
 5. [What would have happened under another tax?](5_reform.ipynb)
 6. [Who gains when machines do the work?](6_automation.ipynb)
+7. [Who pays for a basic income?](7_basic_income.ipynb)
+8. [Does a progressive tax pay for a basic income more fairly?](8_progressive.ipynb)
 
 ```sh
 pip install './crates/python[plot]' jupyterlab
