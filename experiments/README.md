@@ -31,6 +31,8 @@ still be reproduced. Their main conclusions hold, with these differences under t
 - Free industries grow sooner. In `competition.toml` the median person loses 51 ± 7 goods to machines at
   tick 300 instead of 30 ± 8. In `ages-competition.toml` 20 of 30 worlds with newborn founders and 17 with mixed ages
   take off by tick 500 instead of 11 and 13, and such firms then add 26 ± 15 and 18 ± 13 to the median.
+  With children until 50 all 30 worlds of `competition.toml` take off between ticks 200 and 302 instead of 212 and 298.
+- With 16 entrants instead of one, free industries make 70% more at tick 500 instead of 73%.
 - No world of `scales.toml` dies out.
 
 The reform study has the same design as the [notebook on reform](../notebooks/5_reform.ipynb), which uses the draw:
