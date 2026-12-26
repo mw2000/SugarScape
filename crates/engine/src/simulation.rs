@@ -14,6 +14,16 @@ pub(crate) const VACANT: u32 = u32::MAX;
 /// An agent stands on the cell. Any other value is the slot of the leading claimant.
 pub(crate) const OCCUPIED: u32 = u32::MAX - 1;
 
+/// What an agent brings to choosing a cell, copied so that agents can choose in the order of
+/// their homes and read their own records in order.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Seeker {
+    slot: u32,
+    id: u32,
+    home: u32,
+    vision: u32,
+}
+
 /// Every stock of goods, capital, money, and debt, by who holds it.
 #[derive(Clone, Copy, Debug, Default)]
 struct Ledger {
@@ -48,6 +58,11 @@ pub struct Simulation {
     pub(crate) view: [Vec<u32>; 2],
     /// Per agent slot: the cell proposed this tick.
     pub(crate) proposals: Vec<u32>,
+    /// Everyone in the order of the blocks of cells they live in, while agents choose. Agents who
+    /// look at the same cells then do so one after another.
+    pub(crate) seekers: Vec<Seeker>,
+    /// Per block of cells: agents living in it, then where its seekers start.
+    pub(crate) blocks: Vec<u32>,
     /// Wage and firm of every bid for a worker, best first.
     pub(crate) bids: Vec<Order>,
     /// Least wage and rank of everyone looking for work, best first.
@@ -153,6 +168,8 @@ impl Simulation {
         }
         let mut simulation = Self {
             proposals: Vec::with_capacity(agents.len()),
+            seekers: Vec::with_capacity(agents.len()),
+            blocks: Vec::new(),
             config,
             tick,
             identities,
@@ -360,20 +377,54 @@ impl Simulation {
             view.clear();
             view.extend(cells.map(|(&site, &units)| if site == OCCUPIED { 0 } else { units }));
         }
+        self.sort_seekers();
         let mut proposals = std::mem::take(&mut self.proposals);
-        proposals.clear();
-        let parts = split(workers, self.agents.len(), |slots| {
-            let choose = |slot: usize| {
-                let agent = &self.agents[slot];
+        let parts = split(workers, self.seekers.len(), |part| {
+            let choose = |&seeker: &Seeker| {
+                let slot = seeker.slot as usize;
                 match actions.get(slot).and_then(|action| action.path) {
-                    Some(path) => self.destination(agent, path).expect("checked before the tick"),
-                    None => self.choose(agent),
+                    Some(path) => {
+                        let agent = &self.agents[slot];
+                        self.destination(agent, path).expect("checked before the tick")
+                    }
+                    None => self.choose(seeker),
                 }
             };
-            slots.map(choose).collect::<Vec<_>>()
+            self.seekers[part].iter().map(choose).collect::<Vec<_>>()
         });
-        parts.for_each(|part| proposals.extend(part));
+        proposals.clear();
+        proposals.resize(self.agents.len(), 0);
+        for (seeker, target) in self.seekers.iter().zip(parts.flatten()) {
+            proposals[seeker.slot as usize] = target;
+        }
         self.proposals = proposals;
+    }
+
+    /// List everyone by the block of cells their home is in, and by slot within a block.
+    fn sort_seekers(&mut self) {
+        // About eight agents to a block, and at most 2^16 blocks, so that counting them is cheap.
+        let blocks_log = self.agents.len().max(1).ilog2().saturating_sub(3).min(16);
+        let shift = self.config.cells().ilog2().saturating_sub(blocks_log);
+        let block = |agent: &Agent| (agent.position >> shift) as usize;
+        let Self { agents, seekers, blocks, .. } = self;
+        blocks.clear();
+        blocks.resize(((self.config.cells() - 1) >> shift) as usize + 1, 0);
+        for agent in agents.iter() {
+            blocks[block(agent)] += 1;
+        }
+        // Each block now holds the number of agents before it.
+        let mut before = 0;
+        for count in blocks.iter_mut() {
+            (before, *count) = (before + *count, before);
+        }
+        seekers.clear();
+        seekers.resize(agents.len(), Seeker::default());
+        for (slot, agent) in (0..).zip(agents.iter()) {
+            let next = &mut blocks[block(agent)];
+            let (id, home, vision) = (agent.id, agent.position, agent.vision);
+            seekers[*next as usize] = Seeker { slot, id, home, vision };
+            *next += 1;
+        }
     }
 
     /// The place of each direction in this agent's order for this tick, or the same for all.
@@ -387,7 +438,7 @@ impl Simulation {
     }
 
     /// The cell the rule picks among home and the visible free cells.
-    fn choose(&self, agent: &Agent) -> u32 {
+    fn choose(&self, seeker: Seeker) -> u32 {
         const SITE_BITS: u32 = Config::CELLS_MAX.ilog2();
         const TURN_BITS: u32 = SITE_BITS + 2;
         const ORDER_BITS: u32 = TURN_BITS + Config::VISION_MAX.ilog2() + 1;
@@ -396,14 +447,14 @@ impl Simulation {
         const { assert!(ORDER_BITS + Config::CAPACITY_MAX.ilog2() < u64::BITS) };
         // Nearer cells, then earlier directions, and then lower indexes break ties. Flipping the
         // bits turns the order round.
-        let turns = self.turns_of_directions(agent.id);
+        let turns = self.turns_of_directions(seeker.id);
         let order = |direction: u32, distance: u32, site: u32| {
             let turn = turns[direction as usize] << SITE_BITS;
             ORDER ^ (u64::from(distance) << TURN_BITS | turn | u64::from(site))
         };
-        let home = agent.position;
+        let home = seeker.home;
         // Folding keeps the four rays four plain loops. Pulling cells one by one is much slower.
-        let sight = self.config.sight(home, agent.vision);
+        let sight = self.config.sight(home, seeker.vision);
         let best = if self.config.spice.is_none() {
             // One number compares without branches.
             let score = |units: &[Vec<u32>; 2], direction, distance, site| {
@@ -414,6 +465,7 @@ impl Simulation {
             })
         } else {
             // A unit is worth its metabolism over the stock: the marginal rate of substitution.
+            let agent = &self.agents[seeker.slot as usize];
             let weights = [0, 1].map(|good| {
                 u128::from(agent.metabolism[good]) * u128::from(agent.wealth[1 - good])
             });
