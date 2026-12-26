@@ -45,6 +45,10 @@ pub enum Purpose {
     Search = 21,
     /// A founder's age, where ages are mixed.
     Age = 22,
+    /// Where a design for an experiment puts its points.
+    Design = 23,
+    /// Which samples a bootstrap resample takes.
+    Bootstrap = 24,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

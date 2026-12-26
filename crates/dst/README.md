@@ -14,6 +14,12 @@ policy. `Rollout` then plays a few worlds through a threaded `Batch` and
 rebuilds its observations, masks, rewards, and scores from the same worlds
 stepped one by one.
 
+`Sensitivity` checks the designs and estimators of sensitivity analysis on
+functions whose answers are derived here: every stratum of a Latin hypercube
+holds one point, Morris screening finds the slopes of additive factors exactly,
+and Sobol indices of Ishigami's function and of Sobol's g-function, with drawn
+coefficients, lie within six bootstrap standard errors of their formulas.
+
 ```text
 cargo run -p sugarscape-dst -- 1 1000     # seeds 1 to 1000
 ```

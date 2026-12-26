@@ -18,3 +18,6 @@ pub use rollout::Rollout;
 
 mod scenario;
 pub use scenario::Scenario;
+
+mod sensitivity;
+pub use sensitivity::Sensitivity;

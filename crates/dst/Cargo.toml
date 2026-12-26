@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 sugarscape-engine.workspace = true
+sugarscape-metrics.workspace = true
 sugarscape-learning.workspace = true
 sugarscape-classics.workspace = true
 

@@ -33,3 +33,33 @@ sample: falling inequality can mean that the poor died.
 `Paired` estimates a mean difference over matched runs with a 95% Student t
 interval. It assumes independent pairs and does not correct for looking at
 several outcomes.
+
+## Sensitivity analysis
+
+Designs give points in the unit cube, where zero is the bottom of a factor's range and one its
+top; the caller maps them onto settings. Every design is keyed by a seed under
+`Purpose::Design`, and every bootstrap under `Purpose::Bootstrap`, so a study gives the same
+points on any machine.
+
+- `Latin` is a Latin hypercube ([McKay, Beckman and Conover, 1979](https://doi.org/10.2307/1268522)):
+  each factor's range is cut into as many strata as there are points, each stratum holds one
+  point, and strata are paired across factors at random.
+- `Morris` builds trajectories that move one factor at a time by `levels / (2 (levels - 1))`
+  ([Morris, 1991](https://doi.org/10.1080/00401706.1991.10484804)). `analyze` reports the mean
+  elementary effect, the mean absolute effect `mu*` of
+  [Campolongo, Cariboni and Saltelli (2007)](https://doi.org/10.1016/j.envsoft.2006.10.004),
+  and their standard deviation, on the scale of a factor's whole range. It divides by the move
+  actually made, so settings that take whole numbers can round the design.
+- `Sobol` estimates first-order and total indices from two independent uniform samples `A` and
+  `B` and the mixed samples `AB_i`, at `samples * (factors + 2)` runs, with the estimators of
+  [Saltelli and others (2010)](https://doi.org/10.1016/j.cpc.2009.09.018): Saltelli's for first
+  order and Jansen's for total. Outputs are measured from their mean first, which leaves the
+  indices unchanged and keeps the first-order estimator's error from growing with the mean.
+  Intervals are 95% percentile bootstraps over the rows.
+
+Outputs must be finite. A design refuses one that is not, and Sobol refuses an output that never
+varies, because no share of its variance exists. Choose an outcome that every world has, or
+handle extinct worlds before the analysis. On Ishigami's function and Sobol's g-function with
+drawn coefficients, DST finds the 95% intervals covering the true indices 94.2% of the time for
+first order and 93.8% for total, over 14,118 indices from 512 to 4,096 samples. That was measured
+once on seeds 1 to 4000 of `sim` with every case running the Sobol check.

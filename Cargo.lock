@@ -668,6 +668,7 @@ dependencies = [
  "sugarscape-classics",
  "sugarscape-engine",
  "sugarscape-learning",
+ "sugarscape-metrics",
 ]
 
 [[package]]
