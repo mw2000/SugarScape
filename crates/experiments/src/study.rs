@@ -17,7 +17,7 @@ pub(crate) struct Study<'a> {
 
 impl<'a> Study<'a> {
     /// The experiment file, as given, at the top of a study.
-    pub(crate) const SOURCE: &str = "experiment.toml";
+    pub(crate) const SOURCE: &'static str = "experiment.toml";
 
     /// Run every arm on every seed and publish the results as `parent/name`, sealed by a
     /// record of the command that wrote them.
