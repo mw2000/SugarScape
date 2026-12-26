@@ -39,6 +39,9 @@ from sugarscape import (
     defaults,
     experiment,
     gini,
+    latin,
+    morris,
+    sobol,
 )
 
 ECONOMY = {
@@ -401,6 +404,56 @@ def experiments() -> None:
     assert set(defaults()) == {"world", "market", "government", "industry", "credit"}
 
 
+def sensitivity() -> None:
+    """Recover known answers: strata, the slopes of a sum, and Ishigami's variance shares."""
+    design = latin({"a": (0.0, 1.0), "b": (10, 20)}, 50, seed=4)
+    assert sorted(np.floor(design.unit[:, 0] * 50).astype(int)) == list(range(50))
+    assert design.settings["b"].between(10, 20).all()
+    assert design.settings["b"].dtype == np.int64
+    assert np.array_equal(design.unit[:, 1], (design.settings["b"] - 10) / 10)
+    # Each factor has draws of its own, so adding one leaves the others where they were.
+    assert latin({"a": (0.0, 1.0)}, 50, seed=4).unit.tolist() == design.unit[:, :1].tolist()
+    assert latin({"a": (0.0, 1.0)}, 50, seed=5).unit.tolist() != design.unit[:, :1].tolist()
+
+    # A sum moves by its slope times the range, the same in every trajectory; a product does not.
+    ranges = {"a": (0.0, 2.0), "b": (10.0, 20.0), "c": (0.0, 1.0)}
+    design = morris(ranges, 10, seed=2)
+    x = design.settings.to_numpy()
+    screened = design.analyze(3 * x[:, 0] - 2 * x[:, 1])
+    assert np.allclose(screened["mean"], [6.0, -20.0, 0.0], rtol=0, atol=1e-12)
+    assert np.allclose(screened["deviation"], 0.0, atol=1e-12)
+    assert (design.analyze(x[:, 0] * x[:, 1])["deviation"].iloc[:2] > 0).all()
+
+    # Ishigami's function, whose indices are known exactly (Saltelli and others, 2008).
+    design = sobol(dict.fromkeys(("x1", "x2", "x3"), (-math.pi, math.pi)), 4096, seed=3)
+    x = design.settings.to_numpy()
+    y = np.sin(x[:, 0]) + 7 * np.sin(x[:, 1]) ** 2 + 0.1 * x[:, 2] ** 4 * np.sin(x[:, 0])
+    indices = design.analyze(y, resamples=500)
+    first, total = [0.3139, 0.4424, 0.0], [0.5576, 0.4424, 0.2437]
+    assert ((indices["first_low"] <= first) & (first <= indices["first_high"])).all(), indices
+    assert ((indices["total_low"] <= total) & (total <= indices["total_high"])).all(), indices
+
+    # Points share seeds, also across the parts of a design too large for one experiment.
+    small = {"width": 6, "height": 6, "agents": 8}
+    design = latin({"wealth": (1, 30), "regrowth": (1, 4)}, 1001, seed=5)
+    outputs = design.run(small, metric="gini", ticks=3, replications=2, seed=9)
+    assert len(outputs) == 1001
+    assert (outputs["worlds"] == 2).all()
+    last = {key: int(value) for key, value in design.settings.iloc[1000].items()}
+    alone = experiment(small, arms={"last": last}, ticks=3, replications=2, seed=9)
+    assert outputs["mean"].iloc[1000] == alone.worlds("gini")["last"].mean()
+
+    # Worlds without people have no inequality, and say so.
+    doomed = {"width": 6, "height": 6, "agents": 8, "lifespan": [1, 2]}
+    design = morris({"wealth": (1, 30)}, 2)
+    outputs = design.run(doomed, metric="gini", ticks=5, replications=3)
+    assert (outputs["extinct"] == 3).all() and (outputs["worlds"] == 0).all()
+    refuses(design.analyze, outputs)
+    refuses(design.analyze, np.zeros(3))
+    refuses(latin, {"a": (1, 1)}, 4)
+    refuses(sobol, {"a": (0, 1)}, 1)
+
+
 def classics() -> None:
     """Run the published models, and recount what they report."""
     assert math.isclose(gini([8, 0, 3, 1]), 26 / 48)
@@ -655,7 +708,17 @@ def refusals() -> None:
 def main() -> None:
     """Run every check. The argument is the path of the `sugarscape` program."""
     [program] = sys.argv[1:]
-    checks = (light, economy, experiments, classics, sugarscape, contracts, society, vectors)
+    checks = (
+        light,
+        economy,
+        experiments,
+        sensitivity,
+        classics,
+        sugarscape,
+        contracts,
+        society,
+        vectors,
+    )
     for check in (*checks, refusals):
         check()
         print("ok  ", check.__name__)

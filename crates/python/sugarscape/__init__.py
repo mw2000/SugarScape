@@ -21,6 +21,7 @@ from sugarscape.interventions import (
     Regrowth,
     Trade,
 )
+from sugarscape.sensitivity import Design, latin, morris, sobol
 from sugarscape.settings import (
     Credit,
     Government,
@@ -45,6 +46,7 @@ __all__ = [
     "Actions",
     "Automation",
     "Credit",
+    "Design",
     "DestroyCapital",
     "Economy",
     "Entry",
@@ -73,6 +75,9 @@ __all__ = [
     "defaults",
     "experiment",
     "gini",
+    "latin",
+    "morris",
+    "sobol",
     "trace",
 ]
 

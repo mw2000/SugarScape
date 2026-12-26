@@ -6,6 +6,8 @@ mod classic;
 
 mod economy;
 
+mod sensitivity;
+
 use pyo3::prelude::*;
 
 /// Native half of the `sugarscape` package.
@@ -28,6 +30,8 @@ mod _native {
     use crate::classic::{PyExchange, PySegregation, PySugarscape, gini};
     #[pymodule_export]
     use crate::economy::{PyEconomy, defaults, estimate, holm, meaningful, sample};
+    #[pymodule_export]
+    use crate::sensitivity::{indices, latin, morris, screen, sobol};
 
     /// Write closed spans and events to stderr as JSON lines, filtered by `RUST_LOG`.
     #[pyfunction]

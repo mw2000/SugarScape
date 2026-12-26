@@ -78,6 +78,26 @@ the summary; the intervals are not adjusted.
 [`ss.METRICS`][metrics] lists what is observed. `Results.data` is an ordinary data frame, so Polars, `DuckDB`,
 and anything that reads Parquet or CSV can take it. The [notebooks][notebooks] use it to answer questions from inequality to credit.
 
+## Which settings matter
+
+```python
+factors = {"wealth": (5, 50), "regrowth": (1, 4), "capacity": (4, 8), "agents": (100, 800)}
+design = ss.sobol(factors, 256)  # or ss.morris(factors, 20), ss.latin(factors, 100)
+outputs = design.run(metric="gini", ticks=300, window=100, replications=4)
+design.analyze(outputs)  # first-order and total indices with 95% bootstrap intervals
+```
+
+A design spreads points over the ranges of some settings and runs each on the same seeds, so luck
+does not separate points. Each point's output is the mean over worlds of `metric`, each world first
+averaged over its last `window` ticks to leave out a burn-in; `extinct` counts the worlds without
+people, which have no inequality and leave `worlds`, and `analyze` refuses a point that no world
+measured. A Latin hypercube gives rank correlations, Morris screening the mean, mean absolute, and
+spread of each setting's elementary effects across its whole range, and Sobol indices the shares of
+variance a setting explains alone and with all others. Ranges with whole-number ends are rounded. The
+samplers are deterministic in their seed and give each setting draws of its own. On functions whose
+answers are known they recover Morris's slopes exactly and cover Ishigami's indices; the [metrics
+crate][metrics] reports how often their intervals cover over thousands of tests.
+
 [experiments]: https://github.com/mw2000/sugarscape/tree/main/experiments
 [metrics]: https://github.com/mw2000/sugarscape/blob/main/crates/metrics/README.md
 [notebooks]: https://github.com/mw2000/sugarscape/tree/main/notebooks
