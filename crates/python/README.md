@@ -106,7 +106,7 @@ crate][metrics] reports how often their intervals cover over thousands of tests.
 
 ```python
 found = ss.calibrate("calibration/recovery.toml")  # as `sugarscape calibrate`
-found.parameters  # estimates, standard errors, and which settings the moments cannot identify
+found.parameters  # estimates, 95% confidence sets, and which settings the moments cannot identify
 found.moments  # targets and held-out moments against the data, with 95% intervals over worlds
 ```
 

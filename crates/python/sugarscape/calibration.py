@@ -20,15 +20,21 @@ class Calibration:
     """What a calibration found, with its evidence.
 
     `parameters` has a row per setting: its range, the truth when the data were simulated, the
-    estimate, its standard error, and whether the target moments identify it, with the reason when
-    they do not. `edge` marks an estimate on the edge of its range, where the error does not apply.
+    estimate, and `lower` and `upper`, the least and greatest values among the candidates in the
+    95% set. A candidate is in the set when Hotelling's test does not reject, at 5%, that its worlds
+    made the data. `identified` says whether that set spans at most half the range, with the reason
+    when not, and `edge` whether it reaches an end of the range, beyond which it may go on.
+    `accepted` counts the candidates in the set; none means the data reject the model wherever it
+    was run.
+
     `moments` has a row per moment, targets and held out: the data, the mean and spread over the
     worlds at the estimate, and `range`, half the width of the 95% interval that the data would fall
-    in if the model at the estimate had made them. `effects` gives the change of every target per
-    unit of every setting, with its 95% margin over paired worlds. `evaluations` lists every
-    candidate run, with its objective and the worlds that survived. Statistics describe the
-    survivors, as data describe an economy that survived; where most worlds die out, or the settings
-    are invalid, a candidate has no objective.
+    in if the model at the estimate had made them. `inside` says whether the data fall in that
+    interval at the estimate or at any other candidate in the 95% set. `effects` gives the change of
+    every target per unit of every setting, with its 95% margin over paired worlds. `evaluations`
+    lists every candidate run, with its objective, statistic, whether it is in the set, and the
+    worlds that survived. Statistics describe the survivors, as data describe an economy that
+    survived; where most worlds die out, or the settings are invalid, a candidate has no objective.
 
     Matching some moments does not show that the model describes the economy that produced them.
     The held-out moments test that claim on a little more evidence, and only that.
@@ -37,6 +43,9 @@ class Calibration:
     name: str
     objective: float
     truth_objective: float | None
+    truth_statistic: float | None
+    truth_accepted: bool | None
+    accepted: int
     stopped: bool
     worlds: int
     data_worlds: int
@@ -58,7 +67,7 @@ def calibrate(path: str | Path, *, workers: int | None = None) -> Calibration:
     `workers` does not affect results.
 
     >>> found = calibrate("calibration/recovery.toml")
-    >>> found.parameters[["truth", "estimate", "error", "identified"]]
+    >>> found.parameters[["truth", "estimate", "lower", "upper", "identified"]]
     """
     jobs = workers if workers is not None else os.cpu_count() or 1
     found = json.loads(_native.calibrate(str(path), jobs))
@@ -72,7 +81,8 @@ def calibrate(path: str | Path, *, workers: int | None = None) -> Calibration:
     ).set_index(["setting", "metric"])
     parameters = pd.DataFrame(found["parameters"]).set_index("setting")
     parameters["truth"] = parameters["truth"].astype("Int64")
-    parameters["error"] = parameters["error"].astype(float)
+    for bound in ("lower", "upper"):
+        parameters[bound] = parameters[bound].astype("Int64")
     moments = pd.DataFrame(found["moments"]).set_index("metric")
     evaluations = pd.DataFrame(
         [
@@ -80,16 +90,22 @@ def calibrate(path: str | Path, *, workers: int | None = None) -> Calibration:
                 **dict(zip(settings, run["point"], strict=True)),
                 "objective": run["objective"],
                 "survivors": run["survivors"],
+                "statistic": run["statistic"],
+                "accepted": run["accepted"],
                 "note": run["note"],
             }
             for run in found["evaluations"]
         ]
     )
-    evaluations["objective"] = evaluations["objective"].astype(float)
+    for column in ("objective", "statistic"):
+        evaluations[column] = evaluations[column].astype(float)
     return Calibration(
         name=found["name"],
         objective=found["objective"],
         truth_objective=found["truth_objective"],
+        truth_statistic=found["truth_statistic"],
+        truth_accepted=found["truth_accepted"],
+        accepted=found["accepted"],
         stopped=found["stopped"],
         worlds=found["worlds"],
         data_worlds=found["data_worlds"],

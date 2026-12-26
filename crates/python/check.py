@@ -760,8 +760,12 @@ held_out = true
         found = calibrate(file, workers=3)
         for setting, row in found.parameters.iterrows():
             line = next(line for line in printed.splitlines() if line.startswith(f"{setting} "))
-            assert line.split()[4].rstrip("*") == str(row["estimate"]), (line, row)
-            assert row["edge"] == line.split()[4].endswith("*")
+            cells = line.split()
+            assert cells[4] == str(row["estimate"]), (line, row)
+            bounds = "-" if pd.isna(row["lower"]) else f"{row['lower']}-{row['upper']}"
+            assert cells[5].rstrip("*") == bounds, (line, row)
+            assert row["edge"] == cells[5].endswith("*")
+            assert row["identified"] == (cells[6] == "yes"), (line, row)
         assert f"objective {found.objective:.4f}" in printed
         assert list(found.moments.index) == ["death_rate", "gini", "birth_rate"]
         assert found.moments["held_out"].tolist() == [False, False, True]
@@ -773,9 +777,13 @@ held_out = true
             "vision.1",
             "objective",
             "survivors",
+            "statistic",
+            "accepted",
             "note",
         ]
-        assert found.truth_objective is None and found.data_worlds == 1 and found.worlds == 4
+        assert found.accepted == int(found.evaluations["accepted"].sum())
+        assert found.truth_objective is None and found.truth_accepted is None
+        assert found.data_worlds == 1 and found.worlds == 4
         # Changing what a held-out moment says changes nothing that was searched.
         Path(directory, "moments.toml").write_text(data.replace("0.5", "0.001"))
         again = calibrate(file)

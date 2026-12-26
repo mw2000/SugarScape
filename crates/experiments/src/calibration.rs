@@ -130,6 +130,13 @@ pub struct Estimate {
     /// The objective at the truth, on the calibration's seeds, when the data were simulated. Below
     /// `objective`, the search missed a better point; above it, noise moved the minimum.
     pub truth_objective: Option<f64>,
+    /// Hotelling's statistic at the truth, on the calibration's seeds, when the data were simulated.
+    pub truth_statistic: Option<f64>,
+    /// Whether the truth lies in the 95% set. Known only for simulated data, and computed after the
+    /// set, which does not use it.
+    pub truth_accepted: Option<bool>,
+    /// Candidates in the 95% set: those whose worlds the data do not reject.
+    pub accepted: u32,
     /// Whether the search ended at its limit rather than at a local minimum.
     pub stopped: bool,
     /// Every parameter.
@@ -153,13 +160,14 @@ pub struct Estimated {
     pub truth: Option<u32>,
     /// The estimate.
     pub estimate: u32,
-    /// Whether the estimate lies on the edge of the range, where the minimum may lie beyond it and
-    /// the standard error does not apply.
+    /// Least value among candidates in the 95% set. Missing when the set is empty.
+    pub lower: Option<u32>,
+    /// Greatest value among candidates in the 95% set.
+    pub upper: Option<u32>,
+    /// Whether the 95% set reaches the bottom or the top of the range, beyond which it may go on.
     pub edge: bool,
-    /// Asymptotic standard error, in units of the setting. Missing when the moments do not
-    /// separate the parameters.
-    pub error: Option<f64>,
-    /// Whether the target moments pin it down; see `reason` when not.
+    /// Whether the 95% set holds more than one value and spans at most half the range; see
+    /// `reason` when not.
     pub identified: bool,
     /// Why it is not identified.
     pub reason: Option<String>,
@@ -196,7 +204,8 @@ pub struct Fitted {
     /// Half the width of the 95% interval that the data would fall in if the model at the estimate
     /// had made them: the spread of the data's own worlds and of the mean.
     pub range: f64,
-    /// Whether the data fall in that interval.
+    /// Whether the data fall in that interval at the estimate or at another candidate of the 95%
+    /// set, whose settings the targets cannot tell from the estimate's.
     pub inside: bool,
 }
 
@@ -210,6 +219,10 @@ pub struct Evaluation {
     pub objective: Option<f64>,
     /// Worlds with every moment.
     pub survivors: u32,
+    /// Hotelling's statistic of the targets against the data. Missing where the objective is.
+    pub statistic: Option<f64>,
+    /// Whether the statistic is below its 95% critical value, which puts the candidate in the set.
+    pub accepted: bool,
     /// Why there is no objective, or how many worlds died out.
     pub note: Option<String>,
 }
@@ -247,6 +260,10 @@ impl Calibration {
     pub const DESIGN_MAX: u32 = 256;
     /// Most candidates a calibration runs, to bound its time.
     pub const EVALUATIONS_MAX: usize = 1_024;
+    /// Most rounds that look for the edges of the 95% set.
+    const ROUNDS: u32 = 6;
+    /// Candidates per round of that look.
+    const EXPLORE: u32 = 16;
     /// Candidates run together, to bound the memory of their histories.
     const BATCH: usize = 16;
     /// Smallest pivot, relative to the largest diagonal entry, that counts as information.
@@ -476,23 +493,30 @@ impl Calibration {
             stopped |= limited;
         }
         let best = Self::best_of(&runs, &ends, &objective);
+        let center = runs[best].clone();
+        let effects = self.effects(&center, &mut runs, workers, stop)?;
+        stopped |= self.explore(&mut runs, workers, stop)?;
+        let in_set: Vec<&Run> = runs.iter().filter(|run| self.accepts(run)).collect();
+        let accepted = u32::try_from(in_set.len())?;
+        let parameters = self.verdicts(&center, &in_set, effects);
+        let moments = self.fit(&center, &in_set);
+
+        // The truth runs on the search's seeds only now, after the set, so that it cannot shape it.
         let truth = self.truth.as_ref().map(|truth| {
             self.parameters.iter().map(|p| truth.values[&p.setting]).collect::<Vec<u32>>()
         });
         if let Some(point) = &truth {
             self.extend(&mut runs, std::slice::from_ref(point), workers, stop)?;
         }
-        let truth_objective =
-            truth.and_then(|point| runs.iter().find(|run| run.point == point).and_then(objective));
-        let center = runs[best].clone();
-        let parameters = self.measure(&center, &mut runs, &weights, workers, stop)?;
-        let moments = self.fit(&center);
+        let at_truth = truth.and_then(|point| runs.iter().find(|run| run.point == point));
         let evaluations = runs
             .iter()
             .map(|run| Evaluation {
                 point: run.point.clone(),
                 objective: objective(run),
                 survivors: u32::try_from(run.survivors().len()).expect("worlds fit u32"),
+                statistic: self.statistic(run).map(|(statistic, _)| statistic),
+                accepted: self.accepts(run),
                 note: run.note(),
             })
             .collect();
@@ -502,7 +526,10 @@ impl Calibration {
             data_worlds: self.data_worlds,
             survivors: u32::try_from(center.survivors().len())?,
             objective: objective(&center).expect("the estimate is feasible"),
-            truth_objective,
+            truth_objective: at_truth.and_then(objective),
+            truth_statistic: at_truth.and_then(|run| self.statistic(run)).map(|(value, _)| value),
+            truth_accepted: at_truth.map(|run| self.accepts(run)),
+            accepted,
             stopped,
             parameters,
             moments,
@@ -761,17 +788,16 @@ impl Calibration {
         points
     }
 
-    /// Slopes, standard errors, and identification at the estimate.
-    fn measure(
+    /// Slopes of every target by every setting, from paired worlds a fifth of the range to either
+    /// side of the estimate. They describe the model; the 95% set does not use them.
+    fn effects(
         &self,
         center: &Run,
         runs: &mut Vec<Run>,
-        weights: &[f64],
         workers: usize,
         stop: &AtomicBool,
-    ) -> Result<Vec<Estimated>, Error> {
-        let targets: Vec<usize> =
-            (0..self.moments.len()).filter(|&k| !self.moments[k].held_out).collect();
+    ) -> Result<Vec<Vec<Effect>>, Error> {
+        let targets = self.targets();
         let mut sides = Vec::new();
         for (index, parameter) in self.parameters.iter().enumerate() {
             let reach = ((parameter.high - parameter.low) / 5).max(1);
@@ -784,8 +810,6 @@ impl Calibration {
         self.extend(runs, &sides.concat(), workers, stop)?;
         let find =
             |point: &Vec<u32>| runs.iter().find(|run| run.point == *point).expect("run above");
-
-        // Slopes of the targets by parameter, with their intervals over paired worlds.
         let mut effects = Vec::new();
         for (index, [lower, upper]) in sides.iter().enumerate() {
             let (below, above) = (find(lower), find(upper));
@@ -802,31 +826,136 @@ impl Calibration {
                     .collect();
                 let feasible = below.is_feasible() && above.is_feasible();
                 let paired = Paired::estimate(&differences).filter(|_| feasible);
-                let effect = Effect {
+                slopes.push(Effect {
                     metric: self.moments[k].metric.into(),
                     slope: paired.map_or(f64::NAN, |paired| paired.mean),
                     margin: paired.map_or(f64::NAN, |paired| paired.margin),
-                };
-                slopes.push(effect);
+                });
             }
             effects.push(slopes);
         }
+        Ok(effects)
+    }
 
-        let errors = self.errors(center, &targets, &effects, weights);
+    fn targets(&self) -> Vec<usize> {
+        (0..self.moments.len()).filter(|&k| !self.moments[k].held_out).collect()
+    }
+
+    /// Hotelling's statistic of the targets against the data, and its 95% critical value.
+    ///
+    /// If the candidate made the data, the difference between the means of its `S` surviving
+    /// worlds and of the data's `D` worlds has covariance `Omega (1/S + 1/D)`, where `Omega` is the
+    /// covariance of the targets between worlds, estimated from the candidate's own survivors. Then
+    /// `T = d' Omega^-1 d / (1/S + 1/D)` with `K` targets follows `(S-1) K / (S-K) F(K, S-K)`.
+    /// Missing where the candidate is not feasible, has no more survivors than targets, or its
+    /// targets are collinear between worlds.
+    fn statistic(&self, run: &Run) -> Option<(f64, f64)> {
+        if !run.is_feasible() {
+            return None;
+        }
+        let targets = self.targets();
+        let survivors = run.survivors();
+        let (count, size) = (survivors.len(), targets.len());
+        if count <= size {
+            return None;
+        }
+        let means = Self::means(&survivors);
+        let omega: Vec<Vec<f64>> = targets
+            .iter()
+            .map(|&a| targets.iter().map(|&b| Self::covariance(&survivors, a, b)).collect())
+            .collect();
+        let inverse = Self::invert(&omega)?;
+        let gaps: Vec<f64> = targets.iter().map(|&k| means[k] - self.moments[k].value).collect();
+        let form: f64 = (0..size)
+            .map(|i| (0..size).map(|j| gaps[i] * inverse[i][j] * gaps[j]).sum::<f64>())
+            .sum();
+        let (worlds, wanted) = (Self::number(count as u64), Self::number(size as u64));
+        let statistic = form / (1.0 / worlds + 1.0 / f64::from(self.data_worlds));
+        let freedom = worlds - wanted;
+        let critical = (worlds - 1.0) * wanted / freedom * Self::f_quantile(0.95, wanted, freedom);
+        Some((statistic, critical))
+    }
+
+    /// Whether the data do not reject a candidate at 5%.
+    fn accepts(&self, run: &Run) -> bool {
+        self.statistic(run).is_some_and(|(statistic, critical)| statistic <= critical)
+    }
+
+    /// Run Latin hypercubes in a box around the 95% set, widened by an eighth of every range, until
+    /// a round leaves the box unchanged. A set's projection onto a setting is only as wide as the
+    /// candidates in it, so its edges must be found. Gives whether the limit cut it short.
+    fn explore(
+        &self,
+        runs: &mut Vec<Run>,
+        workers: usize,
+        stop: &AtomicBool,
+    ) -> Result<bool, Error> {
+        let mut previous: Option<Vec<(u32, u32)>> = None;
+        for round in 1..=Self::ROUNDS {
+            let in_set: Vec<&Run> = runs.iter().filter(|run| self.accepts(run)).collect();
+            if in_set.is_empty() {
+                return Ok(false);
+            }
+            let bounds: Vec<(u32, u32)> = self
+                .parameters
+                .iter()
+                .enumerate()
+                .map(|(index, parameter)| {
+                    let values = in_set.iter().map(|run| run.point[index]);
+                    let (low, high) = (values.clone().min(), values.max());
+                    let widen = ((parameter.high - parameter.low) / 8).max(1);
+                    let low = low.expect("a set").saturating_sub(widen).max(parameter.low);
+                    (low, high.expect("a set").saturating_add(widen).min(parameter.high))
+                })
+                .collect();
+            if previous.as_ref() == Some(&bounds) {
+                return Ok(false);
+            }
+            let points = self.explore_points(&bounds, round)?;
+            if runs.len() + points.len() > Self::EVALUATIONS_MAX {
+                return Ok(true);
+            }
+            self.extend(runs, &points, workers, stop)?;
+            previous = Some(bounds);
+        }
+        Ok(true)
+    }
+
+    /// A Latin hypercube in a box, keyed by the seed and the round.
+    fn explore_points(&self, bounds: &[(u32, u32)], round: u32) -> Result<Vec<Vec<u32>>, Error> {
+        let design = Latin { factors: u32::try_from(bounds.len())?, points: Self::EXPLORE };
+        let units = design.sample(self.seed.wrapping_add(u64::from(round)))?;
+        let points = units.iter().map(|unit| {
+            bounds
+                .iter()
+                .zip(unit)
+                .map(|(&(low, high), &u)| {
+                    Self::level(u, &Parameter { setting: String::new(), low, high })
+                })
+                .collect()
+        });
+        Ok(points.collect())
+    }
+
+    /// Each setting's interval over the 95% set, and whether it is identified.
+    fn verdicts(&self, center: &Run, in_set: &[&Run], effects: Vec<Vec<Effect>>) -> Vec<Estimated> {
         let mut estimated = Vec::new();
-        for (index, parameter) in self.parameters.iter().enumerate() {
-            let error = errors[index].filter(|error| error.is_finite());
-            let half_range = f64::from(parameter.high - parameter.low) / 2.0;
-            let reason = if effects[index].iter().any(|effect| effect.slope.is_nan()) {
-                Some("most worlds died out next to the estimate".to_owned())
-            } else if !Self::responds(&effects[index]) {
-                Some("no target moves measurably when it changes".to_owned())
-            } else if error.is_none() {
-                Some("the targets do not separate it from the other parameters".to_owned())
-            } else if error.is_some_and(|error| 1.96 * error > half_range) {
-                Some("its 95% interval is wider than its range".to_owned())
-            } else {
-                None
+        for ((index, parameter), effects) in self.parameters.iter().enumerate().zip(effects) {
+            let values = in_set.iter().map(|run| run.point[index]);
+            let (lower, upper) = (values.clone().min(), values.max());
+            let edge = lower == Some(parameter.low) || upper == Some(parameter.high);
+            // A set that holds one value of a setting cannot say how far it reaches.
+            let reason = match (lower, upper) {
+                (Some(lower), Some(upper))
+                    if 2 * (upper - lower) > parameter.high - parameter.low =>
+                {
+                    Some(format!("its 95% set spans {lower} to {upper}, over half its range"))
+                }
+                (Some(lower), Some(upper)) if lower == upper => {
+                    Some(format!("its 95% set holds only {lower}, so its reach is unknown"))
+                }
+                (Some(_), Some(_)) => None,
+                _ => Some("no candidate is consistent with the data".to_owned()),
             };
             estimated.push(Estimated {
                 setting: parameter.setting.clone(),
@@ -834,114 +963,133 @@ impl Calibration {
                 high: parameter.high,
                 truth: self.truth.as_ref().map(|truth| truth.values[&parameter.setting]),
                 estimate: center.point[index],
-                edge: [parameter.low, parameter.high].contains(&center.point[index]),
-                error,
+                lower,
+                upper,
+                edge,
                 identified: reason.is_none(),
                 reason,
-                effects: std::mem::take(&mut effects[index]),
+                effects,
             });
         }
-        Ok(estimated)
+        estimated
     }
 
-    /// Whether some target moves measurably with a parameter.
-    fn responds(effects: &[Effect]) -> bool {
-        effects.iter().any(|effect| effect.slope.abs() > effect.margin)
+    /// Quantile of Fisher's F distribution, by bisection on its distribution function.
+    fn f_quantile(probability: f64, first: f64, second: f64) -> f64 {
+        let cdf = |x: f64| {
+            Self::beta_regularized(first * x / (first * x + second), first / 2.0, second / 2.0)
+        };
+        let (mut low, mut high) = (0.0, 1.0);
+        while cdf(high) < probability {
+            high *= 2.0;
+        }
+        for _ in 0..200 {
+            let middle = f64::midpoint(low, high);
+            if cdf(middle) < probability { low = middle } else { high = middle }
+        }
+        f64::midpoint(low, high)
     }
 
-    /// Standard error of every parameter, nothing for those that move no target.
-    fn errors(
-        &self,
-        center: &Run,
-        targets: &[usize],
-        effects: &[Vec<Effect>],
-        weights: &[f64],
-    ) -> Vec<Option<f64>> {
-        let survivors = center.survivors();
-        // The sandwich of the simulated method of moments: A^-1 B A^-1 (1 / data + 1 / simulated),
-        // with A = G'WG, B = G'W Omega W G, and Omega the covariance of targets between worlds.
-        // Parameters that move no target are held at their estimates, so they leave A regular.
-        let responds =
-            |j: usize| effects[j].iter().any(|effect| effect.slope.abs() > effect.margin);
-        let free: Vec<usize> = (0..self.parameters.len()).filter(|&j| responds(j)).collect();
-        let g: Vec<Vec<f64>> = (0..targets.len())
-            .map(|row| free.iter().map(|&j| effects[j][row].slope).collect())
-            .collect();
-        let wg: Vec<Vec<f64>> = targets
-            .iter()
-            .zip(&g)
-            .map(|(&k, row)| row.iter().map(|value| weights[k] * value).collect())
-            .collect();
-        let omega: Vec<Vec<f64>> = targets
-            .iter()
-            .map(|&a| targets.iter().map(|&b| Self::covariance(&survivors, a, b)).collect())
-            .collect();
-        let a = Self::cross(&g, &wg);
-        let omega_wg: Vec<Vec<f64>> = omega
-            .iter()
-            .map(|row| {
-                (0..free.len()).map(|j| row.iter().zip(&wg).map(|(o, h)| o * h[j]).sum()).collect()
-            })
-            .collect();
-        let b = Self::cross(&wg, &omega_wg);
-        let simulated = Self::number(survivors.len() as u64);
-        let scale = 1.0 / f64::from(self.data_worlds) + 1.0 / simulated;
-        let variance = Self::invert(&a).map(|inverse| {
-            let left = Self::multiply(&inverse, &b);
-            Self::multiply(&left, &inverse)
-        });
+    /// The regularized incomplete beta function, by its continued fraction (Numerical Recipes 6.4).
+    fn beta_regularized(x: f64, a: f64, b: f64) -> f64 {
+        if x <= 0.0 {
+            return 0.0;
+        }
+        if x >= 1.0 {
+            return 1.0;
+        }
+        let front = (Self::ln_gamma(a + b) - Self::ln_gamma(a) - Self::ln_gamma(b)
+            + a * x.ln()
+            + b * (1.0 - x).ln())
+        .exp();
+        if x < (a + 1.0) / (a + b + 2.0) {
+            front * Self::beta_fraction(x, a, b) / a
+        } else {
+            1.0 - front * Self::beta_fraction(1.0 - x, b, a) / b
+        }
+    }
 
-        (0..self.parameters.len())
-            .map(|index| {
-                let place = free.iter().position(|&j| j == index)?;
-                variance.as_ref().map(|v| (v[place][place] * scale).sqrt())
-            })
-            .collect()
+    fn beta_fraction(x: f64, a: f64, b: f64) -> f64 {
+        let tiny = 1e-300;
+        let (mut upper, mut lower) = (1.0, 1.0 - (a + b) * x / (a + 1.0));
+        lower = 1.0 / if lower.abs() < tiny { tiny } else { lower };
+        let mut fraction = lower;
+        for step in 1..300_u32 {
+            let m = f64::from(step);
+            for numerator in [
+                m * (b - m) * x / ((a + 2.0 * m - 1.0) * (a + 2.0 * m)),
+                -(a + m) * (a + b + m) * x / ((a + 2.0 * m) * (a + 2.0 * m + 1.0)),
+            ] {
+                lower = 1.0 + numerator * lower;
+                lower = 1.0 / if lower.abs() < tiny { tiny } else { lower };
+                upper = 1.0 + numerator / upper;
+                upper = if upper.abs() < tiny { tiny } else { upper };
+                fraction *= upper * lower;
+            }
+            if (upper * lower - 1.0).abs() < 1e-15 {
+                break;
+            }
+        }
+        fraction
+    }
+
+    /// Logarithm of the gamma function, by Lanczos' approximation (g = 7, nine terms).
+    fn ln_gamma(x: f64) -> f64 {
+        const TERMS: [f64; 9] = [
+            0.999_999_999_999_809_9,
+            676.520_368_121_885_1,
+            -1_259.139_216_722_402_8,
+            771.323_428_777_653_1,
+            -176.615_029_162_140_6,
+            12.507_343_278_686_905,
+            -0.138_571_095_265_720_12,
+            9.984_369_578_019_572e-6,
+            1.505_632_735_149_311_6e-7,
+        ];
+        let z = x - 1.0;
+        let mut sum = TERMS[0];
+        for (i, term) in (1..).zip(&TERMS[1..]) {
+            sum += term / (z + f64::from(i));
+        }
+        let t = z + 7.5;
+        0.5 * (2.0 * std::f64::consts::PI).ln() + (z + 0.5) * t.ln() - t + sum.ln()
     }
 
     /// Every moment at the estimate, with the interval the data would fall in if the model at the
-    /// estimate had made them.
-    fn fit(&self, center: &Run) -> Vec<Fitted> {
-        let survivors = center.survivors();
-        let means = Self::means(&survivors);
-        self.moments
-            .iter()
-            .enumerate()
-            .map(|(k, moment)| {
-                let values: Vec<f64> = survivors.iter().map(|world| world[k]).collect();
-                let deviation = Self::covariance(&survivors, k, k).sqrt();
-                // The margin of a mean over R worlds is t * sd / sqrt R; the data add their own worlds.
-                let margin = Paired::estimate(&values).map_or(f64::NAN, |paired| paired.margin);
-                let ratio = Self::number(survivors.len() as u64) / f64::from(self.data_worlds);
-                let range = margin * (ratio + 1.0).sqrt();
+    /// estimate had made them, and whether they fall in it at some candidate of the 95% set.
+    fn fit(&self, center: &Run, in_set: &[&Run]) -> Vec<Fitted> {
+        (0..self.moments.len())
+            .map(|k| {
+                let moment = &self.moments[k];
+                let (mean, deviation, range) = self.predict(center, k);
+                let inside = in_set.iter().any(|run| {
+                    let (mean, _, range) = self.predict(run, k);
+                    (moment.value - mean).abs() <= range
+                });
                 Fitted {
                     metric: moment.metric.into(),
                     held_out: moment.held_out,
                     data: moment.value,
                     source: moment.source.clone(),
-                    mean: means[k],
+                    mean,
                     deviation,
                     range,
-                    inside: (moment.value - means[k]).abs() <= range,
+                    inside,
                 }
             })
             .collect()
     }
 
-    /// `x' y` for matrices stored by rows.
-    fn cross(x: &[Vec<f64>], y: &[Vec<f64>]) -> Vec<Vec<f64>> {
-        let (columns, width) = (x.first().map_or(0, Vec::len), y.first().map_or(0, Vec::len));
-        (0..columns)
-            .map(|i| (0..width).map(|j| x.iter().zip(y).map(|(a, b)| a[i] * b[j]).sum()).collect())
-            .collect()
-    }
-
-    fn multiply(x: &[Vec<f64>], y: &[Vec<f64>]) -> Vec<Vec<f64>> {
-        x.iter()
-            .map(|row| {
-                (0..y[0].len()).map(|j| row.iter().zip(y).map(|(a, b)| a * b[j]).sum()).collect()
-            })
-            .collect()
+    /// A candidate's mean of moment `k` over its survivors, their standard deviation, and half the
+    /// width of the 95% interval that the data would fall in if the candidate had made them.
+    fn predict(&self, run: &Run, k: usize) -> (f64, f64, f64) {
+        let survivors = run.survivors();
+        let values: Vec<f64> = survivors.iter().map(|world| world[k]).collect();
+        let deviation = Self::covariance(&survivors, k, k).sqrt();
+        // The margin of a mean over R worlds is t * sd / sqrt R; the data add their own worlds.
+        let margin = Paired::estimate(&values).map_or(f64::NAN, |paired| paired.margin);
+        let ratio = Self::number(survivors.len() as u64) / f64::from(self.data_worlds);
+        (Self::means(&survivors)[k], deviation, margin * (ratio + 1.0).sqrt())
     }
 
     /// Gauss-Jordan elimination with partial pivoting. Nothing if a pivot vanishes against the
@@ -989,8 +1137,15 @@ impl fmt::Display for Estimate {
             "{}: {ran} candidates of {} worlds each, {} surviving at the estimate, objective {:.4}",
             self.name, self.worlds, self.survivors, self.objective
         )?;
-        if let Some(truth) = self.truth_objective {
-            writeln!(f, "objective at the truth on the same seeds {truth:.4}")?;
+        let candidates = self.evaluations.len();
+        if self.accepted == 0 {
+            writeln!(f, "no candidate is consistent with the data at 95%: the model is rejected")?;
+        } else {
+            writeln!(f, "95% set: {} of {candidates} candidates", self.accepted)?;
+        }
+        if let (Some(statistic), Some(inside)) = (self.truth_statistic, self.truth_accepted) {
+            let verdict = if inside { "inside" } else { "outside" };
+            writeln!(f, "the truth is {verdict} the 95% set, statistic {statistic:.2}")?;
         }
         if self.stopped {
             writeln!(
@@ -1001,23 +1156,27 @@ impl fmt::Display for Estimate {
         }
         writeln!(
             f,
-            "\n{:<22} {:>6} {:>6} {:>6} {:>9} {:>9}  identified",
-            "parameter", "low", "high", "truth", "estimate", "error"
+            "\n{:<22} {:>6} {:>6} {:>6} {:>9} {:>11}  identified",
+            "parameter", "low", "high", "truth", "estimate", "95% set"
         )?;
         for p in &self.parameters {
             let truth = p.truth.map_or("-".into(), |truth| truth.to_string());
-            let error = p.error.map_or("-".into(), |error| format!("{error:.2}"));
+            let set = match (p.lower, p.upper) {
+                (Some(lower), Some(upper)) => {
+                    format!("{lower}-{upper}{}", if p.edge { "*" } else { "" })
+                }
+                _ => "-".into(),
+            };
             let verdict =
                 p.reason.as_deref().map_or("yes".into(), |reason| format!("no: {reason}"));
-            let estimate = format!("{}{}", p.estimate, if p.edge { "*" } else { "" });
             writeln!(
                 f,
-                "{:<22} {:>6} {:>6} {truth:>6} {estimate:>9} {error:>9}  {verdict}",
-                p.setting, p.low, p.high
+                "{:<22} {:>6} {:>6} {truth:>6} {:>9} {set:>11}  {verdict}",
+                p.setting, p.low, p.high, p.estimate
             )?;
         }
         if self.parameters.iter().any(|p| p.edge) {
-            writeln!(f, "* on the edge of its range, where its error does not apply")?;
+            writeln!(f, "* the set reaches the edge of the range, and may go on beyond it")?;
         }
         writeln!(
             f,

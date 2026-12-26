@@ -1066,17 +1066,24 @@ interventions = [
             let line = line.unwrap_or_else(|| panic!("no row for {name}: {one}"));
             line.split_whitespace().map(str::to_owned).collect()
         };
-        // Settings that move the moments are found within two standard errors of the truth.
+        // Settings that move the moments are identified, with the truth inside their 95% set.
+        assert!(one.contains("the truth is inside the 95% set"), "{one}");
         for setting in ["lifespan.0", "fertility.1"] {
             let cells = row(setting);
-            let [truth, estimate, error] = [3, 4, 5].map(|i| cells[i].trim_end_matches('*'));
-            let [truth, estimate, error] = [truth, estimate, error]
-                .map(|cell| cell.parse::<f64>().unwrap_or_else(|_| panic!("{setting}: {cells:?}")));
+            let parse = |cell: &str| -> u32 {
+                cell.parse().unwrap_or_else(|_| panic!("{setting}: {cells:?}"))
+            };
+            let (lower, upper) = cells[5].trim_end_matches('*').split_once('-').expect("a set");
+            let (truth, lower, upper) = (parse(&cells[3]), parse(lower), parse(upper));
             assert_eq!(cells[6], "yes", "{setting} is identified: {one}");
-            assert!((estimate - truth).abs() <= 2.0 * error, "{setting} missed: {one}");
+            assert!(lower <= truth && truth <= upper, "{setting} missed: {one}");
         }
         // A setting that does nothing is never called identified.
-        assert_eq!(row("cash")[6..].join(" "), "no: no target moves measurably when it changes");
+        let cash = row("cash")[6..].join(" ");
+        assert!(
+            cash.starts_with("no: its 95% set spans") && cash.ends_with("half its range"),
+            "{one}"
+        );
         for metric in ["death_rate", "top_tenth_share", "bottom_half_share", "population"] {
             assert_eq!(row(metric).last().map(String::as_str), Some("yes"), "{metric}: {one}");
         }

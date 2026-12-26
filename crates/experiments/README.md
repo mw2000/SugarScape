@@ -26,11 +26,15 @@ over its ticks after `settle`, and the data are either a moments file or a known
 its own. Every candidate runs on the same seeds. A `Latin` hypercube starts a compass search from its
 best points, which polls single settings and then pairs, and halves its steps until steps of one improve
 nothing. The objective weighs each target by one over its variance between worlds, averaged over the
-design. At the estimate, slopes come from paired worlds a tenth of the range to either side, and the
-standard errors from the sandwich `A⁻¹BA⁻¹ (1/D + 1/R)` with `A = G'WG` and `B = G'WΩWG`, where `Ω` is
-the covariance of the targets between `R` worlds and `D` worlds stand behind the data. A setting that
-moves no target measurably is held at its estimate and called unidentified, as is one whose 95% interval
-is wider than its range.
+design. The estimate is where the search ends; its uncertainty is a 95% confidence set. A candidate is
+in it when Hotelling's test does not reject that its worlds made the data: with `K` targets, `S`
+surviving worlds and `D` data worlds, `T = d'Ω⁻¹d / (1/S + 1/D)`, where `d` is the gap between the
+means and `Ω` the covariance of the targets between the candidate's own worlds, is at most
+`(S−1)K/(S−K) F₀.₉₅(K, S−K)`. Latin hypercubes in a box around the set, widened by an eighth of each
+range, run until a round leaves the box unchanged. A setting's interval runs from its least to its
+greatest value in the set, and the setting is unidentified when that spans over half its range.
+Slopes from paired worlds a fifth of the range to either side of the estimate describe what each
+setting moves.
 
 `Threads` lends threads to a single world. Studies do not use it, because whole
 seeds on separate threads scale better; `sugarscape benchmark --threads` does.
