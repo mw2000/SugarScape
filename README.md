@@ -80,33 +80,49 @@ exported to a tracing backend.
 ## Speed
 
 One thread, 4 cells per agent, default rules, 100 ticks from founding (20 for
-ten million), on a 4-core 2.6 GHz Intel Xeon cloud machine, Rust 1.101, thin
-LTO, overflow checks on. Medians of three runs; one run for ten million.
+ten million), on a cloud machine with 2 cores and 4 hardware threads (2.6 GHz
+Intel Xeon), Rust 1.101, thin LTO, overflow checks on. Medians of three runs;
+one run for ten million. "Before" is the engine ahead of Milestone 7, commit
+`dddd5ac`, in runs interleaved with the others.
 
-| Founders | Survivors | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,000 | 363 | 5.1 M | 11,319 | 0.07 / 0.18 | 3 MiB |
-| 10,000 | 3,210 | 5.4 M | 1,259 | 0.70 / 1.60 | 6 MiB |
-| 100,000 | 33,905 | 4.8 M | 109 | 7.8 / 21.6 | 32 MiB |
-| 1,000,000 | 374,662 | 3.0 M | 6.7 | 132 / 331 | 303 MiB |
-| 10,000,000 | 4,063,793 | 1.6 M | 0.24 | 4,133 / 6,403 | 3,032 MiB |
+| Founders | Survivors | Before | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 363 | 5.6 M | 12.3 M | 27,200 | 0.03 / 0.09 | 3 MiB |
+| 10,000 | 3,210 | 5.5 M | 12.0 M | 2,780 | 0.31 / 0.80 | 6 MiB |
+| 100,000 | 33,905 | 4.8 M | 6.9 M | 157 | 5.5 / 15.8 | 34 MiB |
+| 1,000,000 | 374,662 | 3.1 M | 3.6 M | 7.9 | 110 / 294 | 318 MiB |
+| 10,000,000 | 4,063,793 | 1.7 M | 2.2 M | 0.32 | 2,960 / 4,907 | 3,216 MiB |
 
-With spice, barter, births, inheritance, auctions, an income tax, and a basic
-income (`--full`):
+With every mechanism: spice, barter, births, inheritance, auctions, an income
+tax, a basic income, firms, and a bank (`--full`):
 
-| Founders | Survivors | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,000 | 191 | 1.1 M | 2,758 | 0.30 / 0.78 | 4 MiB |
-| 10,000 | 1,484 | 1.2 M | 311 | 2.80 / 8.65 | 7 MiB |
-| 100,000 | 10,038 | 0.7 M | 19 | 47.7 / 159 | 42 MiB |
+| Founders | Survivors | Before | Agent-steps/s | Ticks/s | Tick p50 / p99, ms | Peak memory |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 314 | 1.0 M | 1.5 M | 3,060 | 0.29 / 0.58 | 4 MiB |
+| 10,000 | 3,468 | 1.0 M | 1.4 M | 273 | 3.1 / 6.8 | 9 MiB |
+| 100,000 | 26,211 | 0.5 M | 0.8 M | 16 | 53 / 126 | 61 MiB |
+
+`--threads` shares the work of one world, with the same history. It pays only
+in large ones. Agent-steps/s, medians of three; the last two rows are single
+runs of 20 ticks:
+
+| World | 1 thread | 2 threads | 4 threads |
+| --- | ---: | ---: | ---: |
+| 10,000 founders | 12.0 M | 9.9 M | 10.5 M |
+| 100,000 founders | 6.9 M | 7.6 M | 8.8 M |
+| 1,000,000 founders | 3.6 M | 5.2 M | 6.9 M |
+| 100,000 founders, `--full` | 0.80 M | 0.80 M | 0.87 M |
+| 10,000,000 founders | 2.2 M | | 4.8 M |
+| 1,000,000 founders, `--full` | 0.51 M | | 0.70 M |
 
 Agent-steps count only the living. Peak memory includes a snapshot and a
-restored copy. Choosing a cell is the largest phase of the default world; with
-everything on, auctions take 59% of a tick at 100,000 founders. Reproduce a row
-with `sugarscape benchmark --agents N --ticks T [--full]`.
+restored copy. Choosing a cell takes 65% of a tick at a million founders with
+default rules; with everything on, the auctions for goods take 51% at 100,000.
+[ADR 4](ARCHITECTURE.md) says what was tried and left out. Reproduce a row with
+`sugarscape benchmark --agents N --ticks T [--threads N] [--full]`.
 
 From Python, a tick in which every agent observes and chooses a path runs at
-1.8 M agent-steps/s on one thread and 3.7 M on four, for 256 worlds of 400
+1.8 M agent-steps/s on one thread and 3.9 M on four, for 256 worlds of 400
 founders over 100 ticks. That includes building the arrays and a trivial policy
 in `NumPy`.
 
