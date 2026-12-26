@@ -214,6 +214,26 @@ hands. A tax that matched the promise every period could differ. Agents cannot
 react to a tax by working less, hiding income, or saving differently, which is
 where real funding sources differ most.
 
+## Reform: `reform.toml`
+
+**Question.** What does a tax reform do to a society that grew up under another tax?
+
+**Expectation.** From the study of basic income: less tax makes cash more equal.
+
+**Design.** The world of `ubi.toml` with a flat tax of 25%. Every seed lives through 250 ticks
+once. Then one arm keeps the tax, one abolishes it, and one doubles it, for another 250 ticks.
+All pay out what they collect.
+
+| Arm | Survivors | Gini, goods | Gini, cash | Below half the median |
+| --- | ---: | ---: | ---: | ---: |
+| keep 25% | 1,303.4 | 0.329 | 0.332 | 32.5% |
+| abolish | -2.5 ± 19.2 | -0.009 ± 0.005 | -0.020 ± 0.006 | -4.7 ± 1.5 |
+| raise to 50% | -14.6 ± 16.0 | +0.015 ± 0.006 | +0.024 ± 0.007 | +0.7 ± 1.3 |
+
+**Result.** As in the study of basic income, a higher tax on revenue leaves cash and goods less
+equal, now also for a society that is past the loss of its founders, and with no world extinct. The
+reason given there applies here too and is equally untested.
+
 ## Credit: `credit.toml`
 
 **Question.** What does a bank add when firms cannot pay wages out of their own

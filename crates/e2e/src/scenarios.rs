@@ -5,9 +5,9 @@ use std::process::ExitCode;
 
 use parquet::file::reader::{FileReader as _, SerializedFileReader};
 use serde_json::Value;
-use sugarscape_engine::{Agent, Flows, Origin, Simulation};
+use sugarscape_engine::{Agent, Config, Flows, Government, Origin, Simulation};
 use sugarscape_experiments::Manifest;
-use sugarscape_metrics::{Metrics, Paired};
+use sugarscape_metrics::{Metrics, Paired, Values};
 
 use crate::Program;
 
@@ -70,10 +70,11 @@ shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
 "#;
 
 impl Scenarios {
-    const ALL: [(&str, fn()); 8] = [
+    const ALL: [(&str, fn()); 9] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
+        ("reform", Self::arms_can_change_policy_at_the_branch),
         ("replay", Self::replay_locates_divergence),
         ("sweep", Self::sweep_covers_every_combination),
         ("refusals", Self::bad_input_is_refused_without_traces),
@@ -268,6 +269,70 @@ impl Scenarios {
         }
     }
 
+    fn arms_can_change_policy_at_the_branch() {
+        let program = Program::new("reform");
+        let unvoted = DESIGN.replace("vote = { step = 500, by = \"person\" }\n", "");
+        let reform = "[[arms]]\nname = \"reform\"\n\
+             world = { \"government.transfer\" = 900, \"government.sales_tax\" = 0 }\n";
+        let branched = |reform: &str| format!("branch = 12\n{unvoted}{reform}");
+        Self::design(&program, &branched(reform));
+        let _ = program.succeed(&["run", "design.toml"]);
+
+        // The same reform by hand: twelve ticks of the control, then another policy.
+        let load = |arm: &str| {
+            Manifest::load(&program.directory.join("results/study").join(arm)).expect("a manifest")
+        };
+        let (control, reformed) = (load("control"), load("reform"));
+        assert_eq!(control.founding, None);
+        assert_eq!(reformed.founding, control.config.government);
+        let old = control.config.government.clone().expect("a government");
+        let new = Government { transfer: 900, sales_tax: 0, ..old };
+        assert_eq!(reformed.config.government.as_ref(), Some(&new), "other settings stay");
+        for run in &reformed.runs {
+            let config = Config { seed: run.seed, ..control.config.clone() };
+            let mut simulation = Simulation::new(config).expect("a valid world");
+            for tick in 0..25 {
+                if tick == 12 {
+                    simulation.enact(new.clone()).expect("a policy within bounds");
+                }
+                let _ = simulation.step(0).expect("a valid step");
+            }
+            let file = format!("results/study/reform/{}.snapshot", run.seed);
+            let bytes = fs::read(program.directory.join(file)).expect("a snapshot");
+            assert!(bytes == simulation.snapshot(), "seed {} took another course", run.seed);
+        }
+        assert!(control.runs != reformed.runs, "the reform changed nothing");
+        assert_eq!(control.runs[0].checkpoints[0], reformed.runs[0].checkpoints[0]);
+
+        let _ = program.succeed(&["replay", "results/study/reform"]);
+        // Without the first policy the manifest tells another history.
+        let path = program.directory.join("results/study/reform/manifest.json");
+        let text = fs::read_to_string(&path).expect("a manifest");
+        let mut manifest: Value = serde_json::from_str(&text).expect("JSON");
+        manifest["founding"] = Value::Null;
+        fs::write(&path, manifest.to_string()).expect("writable");
+        assert_eq!(program.run(&["replay", "results/study/reform"]).code, Some(1));
+
+        // What a running world cannot take on, and a path that leads nowhere.
+        for (path, value, reason) in [
+            ("government.period", "3", "branched arms may differ only"),
+            ("government.mint", "3", "branched arms may differ only"),
+            ("wealth", "3", "branched arms may differ only"),
+            ("wealth.most", "3", "wealth.most is not a setting"),
+            ("government.tax", "3", "unknown field"),
+        ] {
+            let arm = format!("[[arms]]\nname = \"bad\"\nworld = {{ \"{path}\" = {value} }}\n");
+            Self::design(&program, &branched(&arm));
+            let refused = program.run(&["run", "design.toml", "--out", "refused"]);
+            assert_eq!(refused.code, Some(1), "{path}");
+            assert!(refused.stderr.contains(reason), "{path}: {}", refused.stderr);
+        }
+        // A vote moves the tax before the branch, so an arm cannot say what to keep.
+        Self::design(&program, &format!("branch = 12\n{DESIGN}{reform}"));
+        let refused = program.run(&["run", "design.toml", "--out", "refused"]);
+        assert!(refused.stderr.contains("holds no votes"), "{}", refused.stderr);
+    }
+
     fn replay_locates_divergence() {
         let program = Program::new("replay");
         Self::design(&program, DESIGN);
@@ -398,6 +463,16 @@ impl Scenarios {
         close(measure(&[0, 0]).gini, 0.0);
         let empty = measure(&[]);
         assert_eq!((empty.population, empty.gini, empty.p90_wealth), (0, 0.0, 0.0));
+        // In memory, what does not exist is not a number: a Gini of nobody, a price of nothing.
+        let rows = [measure(&[0, 0, 9]), empty];
+        let read = |name: &str| match Metrics::column(name, &rows).expect("a column") {
+            Values::Reals(values) => values,
+            Values::Counts(_) => panic!("{name} is a statistic"),
+        };
+        close(read("gini")[0], 2.0 / 3.0);
+        assert!(read("gini")[1].is_nan() && read("sugar_price").iter().all(|price| price.is_nan()));
+        assert_eq!(Metrics::column("population", &rows), Some(Values::Counts(vec![3, 0])));
+        assert_eq!(Metrics::column("happiness", &rows), None);
 
         // Welfare: one good counts as itself; 4 and 32 at needs 2 and 1 give (4^2 * 32)^(1/3) = 8.
         close(measure(&[8, 0, 3, 1]).welfare, 3.0);
@@ -414,6 +489,9 @@ impl Scenarios {
         close(row.cash_gini, 0.5);
         close(row.sugar_price, 0.0);
         close(row.spice_price, 3.5);
+        let price = |name: &str| Metrics::column(name, std::slice::from_ref(&row));
+        assert_eq!(price("spice_price"), Some(Values::Reals(vec![3.5])));
+        assert!(matches!(price("sugar_price"), Some(Values::Reals(none)) if none[0].is_nan()));
 
         // Parents 1 2 3 4 against children 5 9 7 7, ranked 1 4 2.5 2.5: products of centered
         // ranks sum to 2.25 - 0.75, squares to 5 and 4.5. The founder is not a descendant.

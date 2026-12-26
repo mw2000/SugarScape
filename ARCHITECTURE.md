@@ -48,7 +48,7 @@ Workers take whole seeds and share nothing mutable but a counter, so the number 
 
 One large world can also use threads. The engine starts none; `act` takes a `Workers`, through which the caller lends them. Only work that reads one image of the world is shared: choosing cells, computing the least acceptable wages, and pricing orders. The parts are joined in order, so neither the number of threads nor their timing can reach a result. Everything that changes the world, from claims to the audit, stays on one thread, and that share limits the gain. DST runs a second engine that cuts the work into one to seven parts and finishes the last part first, and E2E compares fingerprints from one thread and three.
 
-A branched study simulates each seed's common past once and restores every arm from the same snapshot. Replay always starts from tick zero, which also checks that restoring changed nothing.
+A branched study simulates each seed's common past once, under the first arm's settings, and copies it for every arm. At the branch an arm may also change its government's rates and transfers. Everything else, such as traits, the map, or the existence of a market, shapes the shared past itself, so arms that differ in it cannot share one. Neither can governments with a vote, because the vote has moved the tax by then and no file says what to keep. The manifest of a reformed arm records the policy before the branch as `founding`. Replay always starts from tick zero, which also checks that copying changed nothing.
 
 ## ADR 4: measure the kernel separately
 

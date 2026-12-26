@@ -113,7 +113,51 @@ const COLUMNS: [(&str, Column); 92] = [
     ("persistence", Column::Real(|row| row.persistence)),
 ];
 
+/// The values of one column, one per row.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Values {
+    /// Quantities and numbers of things.
+    Counts(Vec<u64>),
+    /// Statistics. Not a number where a row has none.
+    Reals(Vec<f64>),
+}
+
 impl Metrics {
+    /// Names of all columns, in the order of the files.
+    #[must_use]
+    pub fn names() -> Vec<&'static str> {
+        COLUMNS.iter().map(|(name, _)| *name).collect()
+    }
+
+    /// One column of some rows, or nothing if there is no such column.
+    ///
+    /// Unlike the files, which hold zeros, this marks statistics that do not exist: a price when
+    /// nothing was sold, a wage without workers, a distribution among nobody.
+    #[must_use]
+    pub fn column(name: &str, rows: &[Self]) -> Option<Values> {
+        let (name, column) = COLUMNS.iter().find(|(known, _)| *known == name)?;
+        Some(match column {
+            Column::Count(read) => Values::Counts(rows.iter().map(read).collect()),
+            Column::Real(read) => {
+                let value = |row| if Self::has(name, row) { read(row) } else { f64::NAN };
+                Values::Reals(rows.iter().map(value).collect())
+            }
+        })
+    }
+
+    /// Whether a statistic exists in a row.
+    fn has(name: &str, row: &Self) -> bool {
+        match name {
+            "employment_rate" | "death_rate" | "income_tax_rate" => true,
+            "sugar_price" => row.flows.sold[0] > 0,
+            "spice_price" => row.flows.sold[1] > 0,
+            "mean_wage" => row.flows.employed > 0,
+            "persistence" => row.descendants > 1,
+            "cash_gini" => row.mean_cash > 0.0,
+            _ => row.population > 0,
+        }
+    }
+
     /// Write one run's rows to a new Parquet file.
     ///
     /// # Errors

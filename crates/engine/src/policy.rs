@@ -97,6 +97,13 @@ impl Government {
     /// Most income tax brackets.
     pub const BRACKETS_MAX: usize = 8;
 
+    /// Whether two policies share what binds a government for good: the period, the mint, and the
+    /// vote. Only then can one replace the other.
+    #[must_use]
+    pub fn is_bound_like(&self, other: &Self) -> bool {
+        (self.period, self.mint, self.vote) == (other.period, other.mint, other.vote)
+    }
+
     /// A share of an amount, rounded down in the payer's favor.
     pub(crate) fn share(amount: u64, rate: u32) -> u64 {
         let share = u128::from(amount) * u128::from(rate) / u128::from(Self::WHOLE);

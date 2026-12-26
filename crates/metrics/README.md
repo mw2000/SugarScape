@@ -25,8 +25,9 @@ For sorted survivor holdings `x_1 <= ... <= x_n` with sum `T` and mean `m`:
 - `death_rate` is the tick's deaths over the population that started the tick.
 
 Sums and differences are exact integers; only the final ratios are floating
-point. An empty population reports zeros, which are not a distribution, so
-`population` must be read beside every inequality figure. The dead leave the
+point. In files an empty population reports zeros, which are not a distribution, so
+`population` must be read beside every inequality figure. `Metrics::column`, and so Python, marks
+such statistics as not a number. The dead leave the
 sample: falling inequality can mean that the poor died.
 
 `Paired` estimates a mean difference over matched runs with a 95% Student t

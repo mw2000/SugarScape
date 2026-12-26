@@ -45,7 +45,7 @@ impl Targets {
     const HEADER_BYTES: usize = 324;
     /// Size of a firm in a snapshot.
     const FIRM_BYTES: usize = 48;
-    const CORPUS: [&str; 12] = [
+    const CORPUS: [&str; 13] = [
         include_str!("../../../experiments/inequality.toml"),
         include_str!("../../../experiments/geography.toml"),
         include_str!("../../../experiments/drought.toml"),
@@ -58,6 +58,7 @@ impl Targets {
         include_str!("../../../experiments/automation.toml"),
         include_str!("../../../experiments/governance.toml"),
         include_str!("../../../experiments/competition.toml"),
+        include_str!("../../../experiments/reform.toml"),
     ];
 
     /// Attack each target once.
@@ -308,7 +309,7 @@ impl Targets {
     }
 
     fn experiment(case: &mut Case, random: &mut Random) {
-        let mut text = Self::CORPUS[random.below(12) as usize].as_bytes().to_vec();
+        let mut text = Self::CORPUS[random.below(13) as usize].as_bytes().to_vec();
         for _ in 0..random.within(1, 4) {
             let length = u32::try_from(text.len()).expect("small files");
             let (a, b) = (random.below(length) as usize, random.below(length) as usize);
@@ -337,6 +338,23 @@ impl Targets {
             for arm in &experiment.arms {
                 assert!(arm.config.validate().is_ok(), "an accepted arm cannot run");
                 assert!(!arm.name.contains(['/', '\\', '.']), "a name escapes its directory");
+            }
+            Self::reform(&experiment);
+        }
+    }
+
+    /// A running world must take on every policy that a branched arm may bring.
+    fn reform(experiment: &Experiment) {
+        let control = &experiment.arms[0].config;
+        let is_small = u64::from(control.width) * u64::from(control.height) <= Self::CELLS_MAX;
+        let mut arms = experiment.arms.iter().map(|arm| &arm.config.government);
+        if experiment.branch == 0 || !is_small || arms.all(|policy| *policy == control.government) {
+            return;
+        }
+        let mut simulation = Simulation::new(control.clone()).expect("an accepted world");
+        for arm in &experiment.arms {
+            if let Some(policy) = &arm.config.government {
+                simulation.enact(policy.clone()).expect("a policy that may follow");
             }
         }
     }

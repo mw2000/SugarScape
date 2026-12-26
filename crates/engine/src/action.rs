@@ -82,8 +82,7 @@ impl Simulation {
         Config::validate_government(&policy)?;
         let government = self.config.government.as_mut();
         let government = government.ok_or(Error::Step("there is no government"))?;
-        let bounds = |policy: &Government| (policy.period, policy.mint, policy.vote);
-        if bounds(&policy) != bounds(government) {
+        if !policy.is_bound_like(government) {
             return Err(Error::Step("a policy cannot change the period, the mint, or the vote"));
         }
         *government = policy;

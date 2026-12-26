@@ -100,7 +100,19 @@ impl Experiment {
     ///
     /// Describes the first problem that would keep any arm from running.
     pub fn parse(text: &str) -> Result<Self, Error> {
-        let file: File = toml::from_str(text)?;
+        Self::design(toml::from_str(text)?)
+    }
+
+    /// Validate the contents of an experiment file that were written as JSON.
+    ///
+    /// # Errors
+    ///
+    /// Describes the first problem that would keep any arm from running.
+    pub fn parse_json(text: &str) -> Result<Self, Error> {
+        Self::design(serde_json::from_str(text)?)
+    }
+
+    fn design(file: File) -> Result<Self, Error> {
         if file.version != Self::VERSION {
             return Err(format!("unsupported experiment version {}", file.version).into());
         }
@@ -164,12 +176,29 @@ impl Experiment {
         let value = value.to_string();
         let parts =
             value.split(|c: char| !c.is_ascii_alphanumeric()).filter(|part| !part.is_empty());
-        std::iter::once(axis).chain(parts).collect::<Vec<_>>().join("-")
+        axis.split('.').chain(parts).collect::<Vec<_>>().join("-")
+    }
+
+    /// Set a value in a world. `government.transfer` keeps the government's other settings, where
+    /// `government` would replace them all.
+    fn assign(world: &mut Table, path: &str, value: Value) -> Option<()> {
+        let mut table = world;
+        let mut keys = path.split('.');
+        let last = keys.next_back()?;
+        for key in keys {
+            let inner = table.entry(key).or_insert_with(|| Value::Table(Table::new()));
+            table = inner.as_table_mut()?;
+        }
+        table.insert(last.into(), value);
+        Some(())
     }
 
     fn arm(world: &Table, overrides: Overrides) -> Result<Arm, Error> {
         let mut merged = world.clone();
-        merged.extend(overrides.world);
+        for (path, value) in overrides.world {
+            Self::assign(&mut merged, &path, value)
+                .ok_or_else(|| format!("arm {}: {path} is not a setting", overrides.name))?;
+        }
         if merged.contains_key("seed") {
             return Err("set the seed at the top level, not in a world".into());
         }
@@ -205,8 +234,12 @@ impl Experiment {
             if !names.insert(name.to_ascii_lowercase()) {
                 return Err(format!("arm {name}: duplicate name").into());
             }
-            if self.branch > 0 && arm.config != self.arms[0].config {
-                return Err(format!("arm {name}: branched arms may differ only in shocks").into());
+            if self.branch > 0 && !Self::is_reform(&arm.config, &self.arms[0].config) {
+                return Err(format!(
+                    "arm {name}: branched arms may differ only in shocks and in the rates and \
+                     transfers of a government that holds no votes"
+                )
+                .into());
             }
             if !arm.shocks.is_sorted_by(|a, b| a.tick < b.tick) {
                 return Err(format!("arm {name}: shocks must have increasing ticks").into());
@@ -219,6 +252,19 @@ impl Experiment {
             }
         }
         Ok(())
+    }
+
+    /// Whether a running world can turn into another by a change of policy. A vote would have moved
+    /// the tax by the time of the branch, so no arm could say what else to keep.
+    fn is_reform(config: &Config, control: &Config) -> bool {
+        let may_follow = match (&config.government, &control.government) {
+            (Some(policy), Some(old)) => {
+                policy == old || policy.is_bound_like(old) && old.vote.is_none()
+            }
+            (policy, old) => policy == old,
+        };
+        may_follow
+            && Config { government: control.government.clone(), ..config.clone() } == *control
     }
 
     /// Names become directories, so nothing else may pass.

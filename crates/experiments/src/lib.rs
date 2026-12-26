@@ -7,11 +7,15 @@ pub use command::Runner;
 
 mod comparison;
 
+mod course;
+
 mod experiment;
 pub use experiment::{Arm, Experiment, Shock};
 
 mod manifest;
 pub use manifest::{Checkpoint, Manifest, Run};
+
+mod sample;
 
 mod study;
 

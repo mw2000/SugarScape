@@ -1,0 +1,28 @@
+# What does a tax reform do to a society that has grown up under another tax? Every arm lives through
+# the same 250 ticks under the first arm's policy, and then its government turns to its own.
+version = 1
+name = "reform"
+ticks = 500
+branch = 250
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+government = { transfer = 200000, income_tax = [[0, 2500]] }
+
+[[arms]]
+name = "keep-25"
+
+[[arms]]
+name = "abolish"
+world = { "government.income_tax" = [] }
+
+[[arms]]
+name = "raise-50"
+world = { "government.income_tax" = [[0, 5000]] }
