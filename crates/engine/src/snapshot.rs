@@ -166,7 +166,9 @@ impl Simulation {
         let saves = config.credit.is_some_and(|credit| credit.saving > 0);
         let salaries = config.industry.map_or(0, |_| 3 + u64::from(saves));
         let earned = money * assessed * (auctions + salaries);
-        let cash: u128 = agents.iter().map(|agent| u128::from(agent.money())).sum();
+        // Untrusted amounts can overflow the sum of one agent's money.
+        let cash: u128 =
+            agents.iter().map(|agent| u128::from(agent.cash) + u128::from(agent.deposit)).sum();
         let tills: u128 = firms.iter().map(|firm| u128::from(firm.cash)).sum();
         let everywhere = cash + tills + u128::from(*treasury) + u128::from(bank.vault);
         if everywhere > u128::from(config.money(*tick)) + owed {

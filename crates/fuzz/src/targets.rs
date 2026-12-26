@@ -280,8 +280,14 @@ impl Targets {
                         let record = random.within(0, last) as usize * size;
                         let field = u32::try_from(size / 4).expect("a small record");
                         let target = start + record + random.below(field) as usize * 4;
-                        let value = random.below(48);
-                        bytes[target..target + 4].copy_from_slice(&value.to_le_bytes());
+                        if random.below(4) == 0 {
+                            // Two neighboring amounts of 64 bits, whose sum overflows.
+                            let past = bytes.len().min(target + 16);
+                            bytes[target..past].fill(u8::MAX);
+                        } else {
+                            let value = random.below(48);
+                            bytes[target..target + 4].copy_from_slice(&value.to_le_bytes());
+                        }
                     }
                 }
                 0 => bytes[at] ^= 1 << random.below(8),
