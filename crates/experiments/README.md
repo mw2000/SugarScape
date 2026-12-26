@@ -14,8 +14,9 @@ machine, and a BLAKE3 hash of every other file. `sugarscape validate` checks the
 hashes, that the files are exactly those the experiment implies, that each
 manifest describes its arm, that each table has a row per tick ending in the
 manifest's observations, and that each snapshot restores to the last
-fingerprint. It does not simulate, so it cannot check fingerprints before the
-last; `sugarscape reproduce` runs the study again and compares every file.
+fingerprint. It does not simulate, so it cannot check the fingerprints or the
+rows of a table before the last: someone who edits one and updates its hash
+passes. `sugarscape reproduce` runs the study again and compares every file.
 
 `Experiment::sample` runs the same arms in memory and returns the observations, for Python.
 

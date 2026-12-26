@@ -11,6 +11,7 @@ target/release/e2e               # the real binary on real files
 
 # The Python package, in a virtual environment with maturin, ruff, pyright, and the package's extras
 # plot, parquet, and rl:
+ruff check --config crates/python/pyproject.toml notebooks
 cd crates/python && ruff check . && ruff format --check . && pyright sugarscape
 maturin develop --release && python check.py ../../target/release/sugarscape
 jupyter execute ../../notebooks/*.ipynb
