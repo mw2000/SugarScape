@@ -211,7 +211,7 @@ class Sugarscape:
 
     @property
     def capacity(self) -> NDArray[np.uint8]:
-        """Capacity of each cell, by row from the north and column: the book's Figure II-1."""
+        """Capacity of each cell, by row from the north and column, close to the book's map."""
         return _native.Sugarscape.capacity()
 
     @property

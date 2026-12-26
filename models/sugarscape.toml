@@ -1,4 +1,4 @@
-# Epstein and Axtell's Chapter II on the sugarscape of their Figure II-1, under rule G1 and rule M.
+# Epstein and Axtell's Chapter II on a map close to their Figure II-1, under rule G1 and rule M.
 # Ranges are inclusive and drawn from uniformly. Everything is observed at tick 500.
 # carrying-capacity: 400 founders who live until they starve and are not replaced (Figure II-4).
 # wealth: 250 founders who live 60 to 100 moves and are replaced at once, rule R[60,100] (Animation II-4).

@@ -496,7 +496,11 @@ def sugarscape() -> None:
     """Check the book's sugarscape where its random draws matter: traits, places, and ties."""
     capacity = Sugarscape().capacity
     assert capacity.shape == (50, 50)
-    assert capacity.max() == 4
+    rows, columns = np.indices((50, 50))
+    distance = np.minimum(
+        np.hypot(rows - 9.5, columns - 38.5), np.hypot(rows - 33.5, columns - 14.5)
+    )
+    assert (capacity == np.digitize(-distance, [-24, -16, -11, -6])).all()
 
     # Endowments are whole numbers from 5 to 25, so their Gini coefficient is 440 / 63 / 30, the
     # book's "about 0.230" at the start of Animation II-4.

@@ -7,24 +7,43 @@ use crate::shuffle::{below, shuffle};
 const SIDE: u32 = 50;
 const CELLS: usize = (SIDE * SIDE) as usize;
 
-/// Capacities of the book's Figure II-1, by rows from the north. Digitized from Figure 1 of the
-/// reconstruction by Izquierdo and coauthors (JASSS 12(1)6, appendix B).
+/// Peaks, as row from the north and column. In half cells, because both lie between cells.
+const PEAKS: [[i32; 2]; 2] = [[19, 77], [67, 29]];
+/// Distances from the nearer peak within which a cell holds at least 1, 2, 3, and 4, in cells.
+const TERRACES: [i32; 4] = [24, 16, 11, 6];
+
+/// Capacities by rows from the north: round terraces that approximate the book's Figure II-1.
+/// They do not continue around the torus.
 const CAPACITY: [u8; CELLS] = {
-    let text = include_bytes!("sugarscape.txt");
     let mut capacity = [0; CELLS];
-    let (mut read, mut written) = (0, 0);
-    while read < text.len() {
-        // A checkout on Windows may end lines with a carriage return.
-        if text[read] != b'\n' && text[read] != b'\r' {
-            assert!(text[read] >= b'0' && text[read] <= b'4', "capacities are 0 to 4");
-            capacity[written] = text[read] - b'0';
-            written += 1;
+    let (mut cell, mut row) = (0, 0);
+    while cell < CELLS {
+        let mut column = 0;
+        while column < SIDE.cast_signed() {
+            let mut level = 0;
+            while level < TERRACES.len() && is_within(row, column, TERRACES[level]) {
+                level += 1;
+                capacity[cell] += 1;
+            }
+            (cell, column) = (cell + 1, column + 1);
         }
-        read += 1;
+        row += 1;
     }
-    assert!(written == CELLS, "one capacity per cell");
     capacity
 };
+
+/// Whether a cell lies within a distance of either peak.
+const fn is_within(row: i32, column: i32, distance: i32) -> bool {
+    let mut peak = 0;
+    while peak < PEAKS.len() {
+        let (down, across) = (2 * row - PEAKS[peak][0], 2 * column - PEAKS[peak][1]);
+        if down * down + across * across <= 4 * distance * distance {
+            return true;
+        }
+        peak += 1;
+    }
+    false
+}
 
 /// Who lives on the sugarscape. Every range is inclusive and drawn from uniformly, in whole units.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -314,7 +333,7 @@ impl Sugarscape {
         assert_eq!(taken, self.foragers.len(), "one forager per cell");
     }
 
-    /// Capacity of each cell, by rows from the north: the book's Figure II-1.
+    /// Capacity of each cell, by rows from the north. Approximates the book's Figure II-1.
     #[must_use]
     pub fn capacity() -> &'static [u8] {
         &CAPACITY

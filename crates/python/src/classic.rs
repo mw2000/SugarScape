@@ -163,7 +163,7 @@ impl PySugarscape {
         self.0.sugar().to_vec().into_pyarray(py).reshape([side, side])
     }
 
-    /// Capacity of each cell, by row from the north and column: the book's Figure II-1.
+    /// Capacity of each cell, by row from the north and column. Approximates the book's Figure II-1.
     #[staticmethod]
     fn capacity(py: Python<'_>) -> PyResult<Bound<'_, PyArray2<u8>>> {
         let side = Sugarscape::SIDE as usize;
