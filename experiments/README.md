@@ -283,6 +283,72 @@ resume and both recover. The firms' rule causes this: it invests a tenth of its
 capital whenever one more tick of output pays for it, and does not foresee that
 it runs out of cash. More careful firms might avoid the crisis.
 
+That the gain goes to few holds for a fixed number of firms. The next study lifts
+that limit.
+
+## Competition: `competition.toml`
+
+**Question.** Does it change who gains from machines if anyone can open a firm, and
+if firms set their own prices?
+
+**Expectation.** Entry spreads the gains and lowers prices. A few firms that set
+prices hold goods back.
+
+**Design.** Four kinds of industry, each with and without the machines of the study
+above. *Fixed* is the old one: 20 firms that ask a tenth less than the last price. With
+*pricing* each firm raises its price by 5% after selling out and lowers it
+otherwise. With *entry* people open and close firms with a horizon of 50 ticks.
+*Free* has both. A government without taxes pays out money that has no heirs;
+otherwise money vanishes and prices fall to a few units. Median goods per person,
+without machines and the difference they make, over 30 seeds:
+
+| Industry | Firms, 500 | Without, 350 | Machines, 350 | Without, 500 | Machines, 500 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| fixed | 20 | 30.4 | -1.8 ± 0.6 | 29.8 | +4.4 ± 0.7 |
+| pricing | 20 | 27.6 | +0.8 ± 0.8 | 27.6 | +6.8 ± 0.9 |
+| entry | 785 | 138 | +103 ± 9 | 271 | +119 ± 16 |
+| free | 704 | 98 | -53 ± 6 | 230 | +826 ± 42 |
+
+**Result.** Who may open a firm matters more than the machines. Without any
+machines, entry raises the median ninefold by tick 500 and employment from 18% to
+77%, and firms make ten times as much. Returns to scale decrease, so many small
+firms get more out of the same people and capital than 20 large ones. Prices
+set by a fixed 20 firms do the opposite: at tick 250 they make 83% less and employ 4%
+instead of 21%.
+
+With free firms, machines are first a loss and then a gain. At tick 300 11% of
+people have a job instead of 58% in the world without machines, and at 350 the
+median is half as high, while firms put most of what they make into machines. By
+tick 400 the median is ahead, and at 500 it is 4.6 times that of
+the world without machines, and the Gini coefficient is lower (-0.08) instead of
+higher (+0.13) as with fixed firms. The tenth percentile does not share in this: it
+is 2.7 units lower at tick 500. Real wages are about half in both worlds with
+entry, so the gain does not come from work.
+
+The wave of bankruptcies after the machines arrive returns in every world where
+firms do not set prices. With pricing it is gone but for 4 cases in one world. Why
+has not been traced.
+
+**How far to trust it.** The sizes at tick 500 are not reliable. The machines make
+goods so plentiful that prices reach the smallest unit of money, in the median
+world with free firms below ten units at tick 393, and in the *entry* arm at tick
+342, where the rule of asking a tenth less stalls at nine. From then on goods pile
+up unsold. The direction does not depend on this. Changing one setting of the *fixed* and
+*free* arms at a time, on seeds 101 to 112, with 2.6 times
+the money, the median at tick 400 was 139 without and 270 ± 54 with machines at a
+price of 21. With machines a quarter as strong, prices stay above ten, and the
+median at 500 rises by 18% (40 ± 22) with free firms and by 3% with fixed ones.
+
+In the same seeds the order, a loss at tick 300 and a gain at 500, also held with
+horizons of 25 and 100 ticks, price steps of 2% and 10%, and founding cash of 50,000.
+With founding capital of 300 instead of 100 few people can open a firm: about 16
+exist without machines, there is no loss at 300, and the gain at 500 is smaller, from
+28 to 84.
+
+Firms rarely close, 15 per world and 12 of them in the first 100 ticks. After tick
+250 a firm opens for each good in almost every tick, which is the most the rules
+allow, so the speed of all this is set by that limit.
+
 ## Governance: `governance.toml`
 
 **Question.** What income tax do people choose, does it matter whether votes
