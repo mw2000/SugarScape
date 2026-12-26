@@ -87,7 +87,7 @@ sugarscape-engine = { git = "https://github.com/mw2000/sugarscape" }
 
 ## What is guaranteed to repeat
 
-A world is a function of its settings, its seed, and the model version (`ss.MODEL_VERSION`, now 6).
+A world is a function of its settings, its seed, and the model version, `ss.MODEL_VERSION`.
 On any 64-bit little-endian machine, the same three give the same history, bit for bit and at every
 tick:
 
