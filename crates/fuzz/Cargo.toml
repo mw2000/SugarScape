@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 sugarscape-dst.workspace = true
 sugarscape-engine.workspace = true
+sugarscape-classics.workspace = true
 sugarscape-experiments.workspace = true
 
 blake3.workspace = true

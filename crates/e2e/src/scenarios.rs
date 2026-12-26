@@ -71,7 +71,7 @@ shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
 "#;
 
 impl Scenarios {
-    const ALL: [(&str, fn()); 11] = [
+    const ALL: [(&str, fn()); 12] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
@@ -82,6 +82,7 @@ impl Scenarios {
         ("statistics", Self::statistics_match_hand_calculations),
         ("indicators", Self::indicators_match_hand_calculations),
         ("classics", Self::published_models_agree_with_theory),
+        ("sugarscape", Self::sugarscape_reproduces_the_book),
         ("tracing", Self::traces_and_benchmarks_are_structured),
     ];
 
@@ -664,6 +665,71 @@ impl Scenarios {
             let refused = program.run(&["classic", "model.toml"]);
             assert_eq!(refused.code, Some(1), "{market}");
             assert!(refused.stderr.contains(reason), "{market}: {}", refused.stderr);
+        }
+    }
+
+    /// Epstein and Axtell report one run of each study, so their numbers are compared with means over
+    /// seeds, within about twice the spread of single runs.
+    fn sugarscape_reproduces_the_book() {
+        let program = Program::new("sugarscape");
+        let run = |design: &str| {
+            fs::write(program.directory.join("model.toml"), design).expect("a writable file");
+            program.succeed(&["classic", "model.toml"]).stdout
+        };
+        let read = |report: &str, outcome: &str| {
+            let line = report.lines().find(|line| line.trim().starts_with(outcome));
+            let value = line.and_then(|line| line.split_whitespace().nth(1)).expect("an outcome");
+            value.parse::<f64>().expect("a number")
+        };
+        let near = |report: &str, outcome: &str, expected: f64, within: f64| {
+            let found = read(report, outcome);
+            assert!((found - expected).abs() < within, "{outcome}: {found}, not {expected}");
+        };
+        let traits = "vision = [1, 6], metabolism = [1, 4], endowment = [5, 25]";
+
+        // Figure II-4: 400 founders settle near 224, and selection lowers mean metabolism from 2.5
+        // to 1.8 and raises mean vision from 3.5. The book's 4.1 is not reproduced.
+        let capacity = run(&format!(
+            "version = 1\nseed = 1\nreplications = 50\nticks = 500\nsettle = 499\n[[arms]]\n\
+             name = \"capacity\"\nsugarscape = {{ people = 400, {traits} }}\n"
+        ));
+        near(&capacity, "people", 224.0, 12.0);
+        near(&capacity, "metabolism", 1.8, 0.1);
+        assert!(read(&capacity, "vision") > 3.6, "selection does not favor vision");
+
+        // Animation II-4: under replacement the population stays at 250 and the Gini coefficient
+        // of wealth settles near 0.503.
+        let wealth = run(&format!(
+            "version = 1\nseed = 1\nreplications = 20\nticks = 1000\nsettle = 500\nevery = 10\n\
+             [[arms]]\nname = \"wealth\"\n\
+             sugarscape = {{ people = 250, {traits}, lifespan = [60, 100] }}\n"
+        ));
+        near(&wealth, "people", 250.0, 1e-9);
+        near(&wealth, "gini", 0.503, 0.04);
+
+        let bad = [
+            (format!("people = 2501, {traits}"), "people out of range"),
+            (format!("people = 9, {traits}, growback = 5"), "growback out of range"),
+            (format!("people = 9, {traits}, lifespan = [0, 1]"), "lifespan out of range"),
+            (format!("people = 9, {traits}, lifespn = [60, 100]"), "unknown field"),
+            (
+                "people = 9, vision = [1, 25], metabolism = [1, 4], endowment = [5, 25]".into(),
+                "vision out of range",
+            ),
+            (
+                "people = 9, vision = [1, 6], metabolism = [2, 1], endowment = [5, 25]".into(),
+                "metabolism out of range",
+            ),
+        ];
+        for (settings, reason) in bad {
+            let design = format!(
+                "version = 1\nseed = 1\nreplications = 1\nticks = 1\n[[arms]]\nname = \"a\"\n\
+                 sugarscape = {{ {settings} }}\n"
+            );
+            fs::write(program.directory.join("model.toml"), design).expect("a writable file");
+            let refused = program.run(&["classic", "model.toml"]);
+            assert_eq!(refused.code, Some(1), "{settings}");
+            assert!(refused.stderr.contains(reason), "{settings}: {}", refused.stderr);
         }
     }
 

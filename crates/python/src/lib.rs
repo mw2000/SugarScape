@@ -25,7 +25,7 @@ mod _native {
     #[pymodule_export]
     use crate::batch::PyBatch;
     #[pymodule_export]
-    use crate::classic::{PyExchange, PySegregation, gini};
+    use crate::classic::{PyExchange, PySegregation, PySugarscape, gini};
     #[pymodule_export]
     use crate::economy::{PyEconomy, defaults, estimate, meaningful, sample};
 

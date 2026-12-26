@@ -28,6 +28,7 @@ from sugarscape import (
     PlannerVectorEnv,
     Segregation,
     SocietyEnv,
+    Sugarscape,
     Worlds,
     defaults,
     experiment,
@@ -379,6 +380,75 @@ def classics() -> None:
     refuses(Segregation, rows=2, columns=2, people=2, demand=[1, 3, 1, 1, 1, 1, 1, 1])
 
 
+def sugarscape() -> None:
+    """Check the book's sugarscape where its random draws matter: traits, places, and ties."""
+    capacity = Sugarscape().capacity
+    assert capacity.shape == (50, 50)
+    assert capacity.max() == 4
+
+    # Endowments are whole numbers from 5 to 25, so their Gini coefficient is 440 / 63 / 30, the
+    # book's "about 0.230" at the start of Animation II-4.
+    founders = [Sugarscape(seed=seed) for seed in range(1, 201)]
+    endowments = np.concatenate([society.wealth for society in founders])
+    assert set(np.unique(endowments)) == set(range(5, 26))
+    assert abs(gini(endowments) - 440 / 63 / 30) < 0.003
+    assert all(len(np.unique(society.places, axis=0)) == 250 for society in founders)
+
+    # Who dies of age after one move is replaced on any free cell, as often in each quarter.
+    newcomers = Sugarscape(people=1, lifespan=(1, 1), seed=1)
+    quarters = np.zeros((2, 2))
+    for _ in range(4_000):
+        row, column = newcomers.run(1).places[0]
+        quarters[row // 25, column // 25] += 1
+    assert (abs(quarters - 1_000) < 4 * math.sqrt(4_000 * 3 / 16)).all(), quarters
+
+    # On full land somebody who sees one cell takes the richest neighbor, and among equally rich
+    # ones each as often. Restated here from the map alone.
+    chosen, expected, ties = 0, 0.0, 0
+    for seed in range(1, 3_001):
+        alone = Sugarscape(people=1, vision=(1, 1), endowment=(99, 99), growback=4, seed=seed)
+        [[_, start, end, _, _]] = alone.run(1).turns
+        row, column = divmod(int(start), 50)
+        around = [((row - 1) % 50, column), (row, (column + 1) % 50)]
+        around += [((row + 1) % 50, column), (row, (column - 1) % 50)]
+        richest = max(capacity[cell] for cell in around)
+        if richest <= capacity[row, column]:
+            assert end == start
+            continue
+        best = sorted(r * 50 + c for r, c in around if capacity[r, c] == richest)
+        assert end in best
+        if len(best) > 1:
+            ties += 1
+            chosen += end == best[0]
+            expected += 1 / len(best)
+    assert ties > 100
+    assert abs(chosen - expected) < 4 * math.sqrt(ties / 4), (chosen, expected, ties)
+
+    society = Sugarscape(seed=2).run(30)
+    turns = society.turns
+    assert sorted(turns[:, 0]) == list(range(250))
+    assert len(society.wealth) == 250
+    assert ((society.vision >= 1) & (society.vision <= 6)).all()
+    assert ((society.lifespan >= 60) & (society.lifespan <= 100)).all()
+    assert (society.age < society.lifespan).all()
+    assert (society.land <= capacity).all()
+    # Without rule R the dead leave, and nobody dies of age.
+    immortal = Sugarscape(people=400, lifespan=None, seed=2).run(2)
+    living = len(immortal.wealth)
+    fates = immortal.run(1).turns[:, 4]
+    assert len(fates) == living
+    assert len(immortal.wealth) == living - np.count_nonzero(fates) < 400
+    assert (immortal.lifespan == 0).all()
+    assert (fates < 2).all()
+
+    refuses(Sugarscape, people=0)
+    refuses(Sugarscape, people=2_501)
+    refuses(Sugarscape, vision=(0, 6))
+    refuses(Sugarscape, metabolism=(3, 2))
+    refuses(Sugarscape, lifespan=(0, 1))
+    refuses(Sugarscape, growback=5)
+
+
 def command_line(program: str) -> None:
     """Reach the states that the command line records, tick by tick from the same seeds."""
     rows = [
@@ -450,6 +520,43 @@ exchange = { people = 30, money = 20, rule = { stake = 3000 }, tax = 50000 }
     assert [line[1], line[3]] == expected, (line, expected)
 
 
+def sugarscape_table(program: str) -> None:
+    """Recompute the command line's table of the book's sugarscape from Python."""
+    study = """
+version = 1
+ticks = 40
+settle = 20
+every = 10
+seed = 3
+replications = 3
+[[arms]]
+name = "scape"
+sugarscape = { people = 300, vision = [1, 6], metabolism = [1, 4], endowment = [5, 25] }
+"""
+    worlds = {"people": [], "gini": [], "vision": [], "metabolism": []}
+    for seed in (3, 4, 5):
+        scape = Sugarscape(people=300, lifespan=None, seed=seed).run(20)
+        outcomes = {name: [] for name in worlds}
+        for _ in range(2):
+            scape.run(10)
+            outcomes["people"].append(len(scape.wealth))
+            outcomes["gini"].append(gini(scape.wealth))
+            outcomes["vision"].append(scape.vision.mean())
+            outcomes["metabolism"].append(scape.metabolism.mean())
+        for name, values in outcomes.items():
+            worlds[name].append(statistics.mean(values))
+    with tempfile.TemporaryDirectory() as directory:
+        file = Path(directory, "scape.toml")
+        file.write_text(study)
+        done = subprocess.run([program, "classic", file], check=True, capture_output=True)
+    rows = {row.split()[0]: row.split() for row in done.stdout.decode().splitlines()[1:]}
+    for name, values in worlds.items():
+        # Three worlds leave two degrees of freedom: t = 4.303.
+        margin = 4.303 * statistics.stdev(values) / math.sqrt(3)
+        expected = [f"{statistics.mean(values):.4f}", f"{margin:.4f}"]
+        assert [rows[name][1], rows[name][3]] == expected, (rows[name], expected)
+
+
 def refusals() -> None:
     """Turn bad input into exceptions and keep going."""
     refuses(Worlds, {"width": 0}, [1])
@@ -489,10 +596,11 @@ def refusals() -> None:
 def main() -> None:
     """Run every check. The argument is the path of the `sugarscape` program."""
     [program] = sys.argv[1:]
-    for check in (light, economy, experiments, classics, contracts, society, vectors, refusals):
+    checks = (light, economy, experiments, classics, sugarscape, contracts, society, vectors)
+    for check in (*checks, refusals):
         check()
         print("ok  ", check.__name__)
-    for check in (command_line, classic_table):
+    for check in (command_line, classic_table, sugarscape_table):
         check(program)
         print("ok  ", check.__name__)
 

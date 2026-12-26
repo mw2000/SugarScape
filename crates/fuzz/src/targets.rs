@@ -1,4 +1,5 @@
 use serde_json::json;
+use sugarscape_classics::{Colony, Sugarscape};
 use sugarscape_dst::{Case, Random};
 use sugarscape_engine::{
     Action, Alone, Config, Franchise, Government, Origin, Simulation, Ties, Vote,
@@ -68,6 +69,72 @@ impl Targets {
         Self::snapshot(case, random);
         Self::experiment(case, random);
         Self::config(case, random);
+        Self::colony(case, random);
+    }
+
+    /// Settings of the book's sugarscape, as TOML and Python deliver them: accepted exactly when
+    /// within the documented limits, and then able to run.
+    fn colony(case: &mut Case, random: &mut Random) {
+        let cells = Sugarscape::SIDE * Sugarscape::SIDE;
+        let boundaries = [
+            0,
+            1,
+            2,
+            4,
+            Colony::VISION_MAX,
+            Colony::VISION_MAX + 1,
+            Colony::GROWBACK_MAX + 1,
+            Colony::METABOLISM_MAX,
+            Colony::METABOLISM_MAX + 1,
+            Colony::ENDOWMENT_MAX,
+            Colony::ENDOWMENT_MAX + 1,
+            Colony::LIFESPAN_MAX + 1,
+            cells,
+            cells + 1,
+            u32::MAX,
+        ];
+        let mut fields = [250, 1, 6, 1, 4, 5, 25, 60, 100, 1];
+        for _ in 0..random.within(1, 3) {
+            fields[random.below(10) as usize] = boundaries[random.below(15) as usize];
+        }
+        let [people, sees, far, eats, most, poor, rich, young, old, growback] = fields;
+        let mut input = json!({
+            "people": people,
+            "vision": [sees, far],
+            "metabolism": [eats, most],
+            "endowment": [poor, rich],
+            "lifespan": [young, old],
+            "growback": growback,
+        });
+        let settings = input.as_object_mut().expect("an object");
+        let is_mortal = random.below(3) > 0;
+        if !is_mortal {
+            settings.remove("lifespan");
+        }
+        let is_grown = random.below(3) > 0;
+        if !is_grown {
+            settings.remove("growback");
+        }
+        case.input = json!({ "target": "colony", "settings": input });
+        let range = |low: u32, high: u32, least: u32, limit: u32| {
+            least <= low && low <= high && high <= limit
+        };
+        let valid = (1..=cells).contains(&people)
+            && range(sees, far, 1, Colony::VISION_MAX)
+            && range(eats, most, 1, Colony::METABOLISM_MAX)
+            && range(poor, rich, 0, Colony::ENDOWMENT_MAX)
+            && (!is_mortal || range(young, old, 1, Colony::LIFESPAN_MAX))
+            && (!is_grown || (1..=Colony::GROWBACK_MAX).contains(&growback));
+        let colony: Colony = serde_json::from_value(input).expect("well-formed settings");
+        match Sugarscape::new(colony, case.config.seed) {
+            Ok(mut scape) => {
+                assert!(valid, "{colony:?} was accepted");
+                for _ in 0..3 {
+                    scape.step();
+                }
+            }
+            Err(_) => assert!(!valid, "{colony:?} was refused"),
+        }
     }
 
     fn config(case: &mut Case, random: &mut Random) {

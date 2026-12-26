@@ -197,7 +197,7 @@ in `NumPy`.
 ## Learn more
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md): the rules of a tick, and why.
-- [`models/`](models/README.md): three published models, and how closely they are reproduced.
+- [`models/`](models/README.md): four published models, Sugarscape by the book among them, and how closely they are reproduced.
 - [`ROADMAP.md`](ROADMAP.md): what comes next, and what limits today's results.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): checks, conventions, and how to add a mechanism.
 - [`research/literature.md`](research/literature.md): sources and comparisons.

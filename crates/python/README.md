@@ -75,8 +75,8 @@ and anything that reads Parquet or CSV can take it. The [notebooks][notebooks] u
 
 ## Published models
 
-`Exchange` and `Segregation` are small models with known answers, and `gini` measures any whole numbers. The
-[notes][models] compare them with the literature.
+`Exchange`, `Segregation`, and `Sugarscape`, the last by the rules of Epstein and Axtell's book, are models with
+known answers, and `gini` measures any whole numbers. The [notes][models] compare them with the literature.
 
 [models]: https://github.com/mw2000/sugarscape/blob/main/models/README.md
 

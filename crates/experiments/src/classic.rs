@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use serde::Deserialize;
-use sugarscape_classics::{Board, Exchange, Market, Segregation};
+use sugarscape_classics::{Board, Colony, Exchange, Market, Segregation, Sugarscape};
 use sugarscape_metrics::{Metrics, Paired};
 use tracing::instrument;
 
@@ -37,13 +37,15 @@ struct Version {
 enum Model {
     Exchange(Market),
     Segregation(Board),
+    Sugarscape(Colony),
 }
 
 impl Model {
-    fn outcomes(&self) -> [&'static str; 3] {
+    fn outcomes(&self) -> &'static [&'static str] {
         match self {
-            Self::Exchange(_) => ["gini", "penniless", "richest"],
-            Self::Segregation(_) => ["like", "apart", "moves"],
+            Self::Exchange(_) => &["gini", "penniless", "richest"],
+            Self::Segregation(_) => &["like", "apart", "moves"],
+            Self::Sugarscape(_) => &["people", "gini", "vision", "metabolism"],
         }
     }
 }
@@ -75,7 +77,7 @@ impl Classic {
         for arm in &self.arms {
             let worlds = self.worlds(arm, workers)?;
             writeln!(text, "{}: {} worlds", arm.name, worlds.len())?;
-            for (index, outcome) in arm.model.outcomes().into_iter().enumerate() {
+            for (index, outcome) in arm.model.outcomes().iter().enumerate() {
                 let values: Vec<f64> = worlds.iter().map(|world| world[index]).collect();
                 match Paired::estimate(&values) {
                     Some(Paired { mean, margin, .. }) => {
@@ -88,7 +90,7 @@ impl Classic {
         Ok(text)
     }
 
-    fn worlds(&self, arm: &Version, workers: usize) -> Result<Vec<[f64; 3]>, Error> {
+    fn worlds(&self, arm: &Version, workers: usize) -> Result<Vec<Vec<f64>>, Error> {
         let mut seeds = Vec::new();
         for offset in 0..u64::from(self.replications) {
             seeds.push(self.seed + offset);
@@ -113,10 +115,10 @@ impl Classic {
 
     /// Mean outcomes of one world over its observations.
     #[instrument(name = "run_classic", parent = None, skip(self, arm), err, fields(arm = %arm.name))]
-    fn world(&self, arm: &Version, seed: u64) -> Result<[f64; 3], Error> {
-        let mut sums = [0.0; 3];
+    fn world(&self, arm: &Version, seed: u64) -> Result<Vec<f64>, Error> {
+        let mut sums = vec![0.0; arm.model.outcomes().len()];
         let mut count = 0.0;
-        let mut observe = |tick: u32, outcomes: &dyn Fn() -> [f64; 3]| {
+        let mut observe = |tick: u32, outcomes: &dyn Fn() -> Vec<f64>| {
             if tick > self.settle && (tick - self.settle).is_multiple_of(self.every) {
                 sums.iter_mut().zip(outcomes()).for_each(|(sum, value)| *sum += value);
                 count += 1.0;
@@ -137,25 +139,32 @@ impl Classic {
                     observe(tick, &|| Self::neighborhoods(&town, moves));
                 }
             }
+            Model::Sugarscape(colony) => {
+                let mut scape = Sugarscape::new(colony, seed)?;
+                for tick in 1..=self.ticks {
+                    scape.step();
+                    observe(tick, &|| Self::society(&scape));
+                }
+            }
         }
         if count == 0.0 {
             return Err("nothing was observed".into());
         }
-        Ok(sums.map(|sum| sum / count))
+        Ok(sums.into_iter().map(|sum| sum / count).collect())
     }
 
     /// Gini coefficient, share of people without money, and share of all money the richest holds.
-    fn fortunes(exchange: &Exchange) -> [f64; 3] {
+    fn fortunes(exchange: &Exchange) -> Vec<f64> {
         let mut money = exchange.money().to_vec();
         money.sort_unstable();
         let penniless =
             Metrics::ratio(money.partition_point(|&m| m == 0) as u64, money.len() as u64);
         let total = money.iter().sum();
-        [Metrics::gini_of(&money), penniless, Metrics::ratio(money[money.len() - 1], total)]
+        vec![Metrics::gini_of(&money), penniless, Metrics::ratio(money[money.len() - 1], total)]
     }
 
     /// Share of like neighbors, share of people without unlike ones, and people who moved.
-    fn neighborhoods(town: &Segregation, moves: u32) -> [f64; 3] {
+    fn neighborhoods(town: &Segregation, moves: u32) -> Vec<f64> {
         let (mut like, mut all, mut apart, mut people) = (0_u64, 0_u64, 0_u64, 0_u64);
         for [same, other] in town.surroundings() {
             like += u64::from(same);
@@ -163,6 +172,18 @@ impl Classic {
             apart += u64::from(other == 0);
             people += 1;
         }
-        [Metrics::ratio(like, all), Metrics::ratio(apart, people), f64::from(moves)]
+        vec![Metrics::ratio(like, all), Metrics::ratio(apart, people), f64::from(moves)]
+    }
+
+    /// The living, the Gini coefficient of their sugar, and their mean vision and metabolism.
+    fn society(scape: &Sugarscape) -> Vec<f64> {
+        let foragers = scape.foragers();
+        let mut sugar: Vec<u64> = foragers.iter().map(|forager| forager.sugar).collect();
+        sugar.sort_unstable();
+        let people = foragers.len() as u64;
+        let vision = foragers.iter().map(|forager| u64::from(forager.vision)).sum();
+        let metabolism = foragers.iter().map(|forager| u64::from(forager.metabolism)).sum();
+        let mean = |total| Metrics::ratio(total, people);
+        vec![Metrics::ratio(people, 1), Metrics::gini_of(&sugar), mean(vision), mean(metabolism)]
     }
 }

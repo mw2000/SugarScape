@@ -1,5 +1,9 @@
+use std::cmp::Reverse;
+
 use serde_json::json;
-use sugarscape_classics::{Board, Exchange, Market, Move, Rule, Segregation};
+use sugarscape_classics::{
+    Board, Colony, Exchange, Fate, Forager, Ledger, Market, Move, Rule, Segregation, Sugarscape,
+};
 
 use crate::{Case, Random};
 
@@ -12,6 +16,7 @@ impl Classic {
     pub fn run(case: &mut Case, random: &mut Random) {
         Self::pair(case, random);
         Self::town(case, random);
+        Self::scape(case, random);
     }
 
     /// Two people always meet each other, so both possible outcomes of a tick are known.
@@ -115,5 +120,175 @@ impl Classic {
             };
             assert!(is_content(home) || is_stuck(), "a discontented person stayed");
         }
+    }
+
+    /// The book's sugarscape, replayed move by move from the turns it reports.
+    fn scape(case: &mut Case, random: &mut Random) {
+        let mut range = |least: u32, most: u32, small: u32| {
+            if random.below(8) == 0 {
+                return [most; 2];
+            }
+            let low = random.within(least, small);
+            [low, random.within(low, small)]
+        };
+        let colony = Colony {
+            people: 0,
+            vision: range(1, Colony::VISION_MAX, Colony::VISION_MAX),
+            metabolism: range(1, Colony::METABOLISM_MAX, 6),
+            endowment: range(0, Colony::ENDOWMENT_MAX, 30),
+            lifespan: None,
+            growback: 1,
+        };
+        let cells = Sugarscape::SIDE * Sugarscape::SIDE;
+        let people = match random.below(8) {
+            0 => 1,
+            1 => cells,
+            _ => random.within(1, 300),
+        };
+        let lifespan = (random.below(2) == 0).then(|| [random.within(1, 12), 12]);
+        let growback = random.within(1, Colony::GROWBACK_MAX);
+        let colony = Colony { people, lifespan, growback, ..colony };
+        case.input = json!({ "sugarscape": colony });
+        let mut scape = Sugarscape::new(colony, case.config.seed).expect("within the limits");
+        assert_eq!(scape.sugar(), Sugarscape::capacity(), "the land starts full");
+        assert_eq!(scape.foragers().len(), people as usize, "founders are missing");
+        let mut taken = vec![false; cells as usize];
+        for forager in scape.foragers() {
+            Self::is_newcomer(&colony, forager, &mut taken);
+        }
+        let endowed = scape.foragers().iter().map(|forager| forager.sugar).sum();
+        assert_eq!(scape.ledger(), Ledger { endowed, ..Ledger::default() }, "a founding entry");
+        for _ in 0..8 {
+            let before = scape.clone();
+            scape.step();
+            Self::replay(&before, &scape);
+        }
+    }
+
+    /// Rules G, M and R, restated: the land grows back, each forager in the reported order takes
+    /// the nearest of the richest cells it may choose, and the dead are replaced on free cells.
+    fn replay(before: &Sugarscape, after: &Sugarscape) {
+        let colony = *before.colony();
+        let alpha = u8::try_from(colony.growback).expect("a small growback");
+        let capacity = Sugarscape::capacity().iter();
+        let mut land: Vec<u8> = before
+            .sugar()
+            .iter()
+            .zip(capacity)
+            .map(|(&level, &most)| (level + alpha).min(most))
+            .collect();
+        let total = |levels: &[u8]| levels.iter().map(|&level| u64::from(level)).sum::<u64>();
+        let mut entry = Ledger { grown: total(&land) - total(before.sugar()), ..Ledger::default() };
+        let mut people: Vec<Option<Forager>> =
+            before.foragers().iter().copied().map(Some).collect();
+        let mut taken = vec![false; land.len()];
+        for forager in before.foragers() {
+            taken[forager.cell as usize] = true;
+        }
+        let mut order: Vec<u32> = after.turns().iter().map(|turn| turn.forager).collect();
+        order.sort_unstable();
+        let everyone = (0..).take(people.len());
+        assert!(order.iter().copied().eq(everyone), "turns are not one per forager");
+        let mut dead = Vec::new();
+        for turn in after.turns() {
+            let mut forager = people[turn.forager as usize].expect("each moves once");
+            assert_eq!(turn.from, forager.cell, "a move from elsewhere");
+            let is_best = Self::is_best(&land, &taken, &forager, turn.to);
+            assert!(is_best, "{turn:?} is not the nearest cell with the most sugar");
+            let harvest = std::mem::take(&mut land[turn.to as usize]);
+            assert_eq!(turn.harvest, u32::from(harvest), "a harvest of what was not there");
+            taken[forager.cell as usize] = false;
+            forager.cell = turn.to;
+            forager.age += 1;
+            let held = forager.sugar + u64::from(harvest);
+            let metabolism = u64::from(forager.metabolism);
+            entry.eaten += held.min(metabolism);
+            forager.sugar = held.saturating_sub(metabolism);
+            let fate = match forager.lifespan {
+                _ if forager.sugar == 0 => Fate::Starves,
+                Some(lifespan) if forager.age == lifespan => Fate::Ages,
+                _ => Fate::Lives,
+            };
+            assert_eq!(turn.fate, fate, "{forager:?} met the wrong fate");
+            if fate == Fate::Lives {
+                taken[forager.cell as usize] = true;
+                people[turn.forager as usize] = Some(forager);
+            } else {
+                entry.buried += forager.sugar;
+                people[turn.forager as usize] = None;
+                dead.push(turn.forager as usize);
+            }
+        }
+        if colony.lifespan.is_some() {
+            for index in dead {
+                let newcomer = after.foragers()[index];
+                Self::is_newcomer(&colony, &newcomer, &mut taken);
+                entry.endowed += newcomer.sugar;
+                people[index] = Some(newcomer);
+            }
+        }
+        let living: Vec<Forager> = people.into_iter().flatten().collect();
+        assert_eq!(after.foragers(), living, "the living differ");
+        assert_eq!(after.sugar(), land, "the land differs");
+        let [was, is] = [before.ledger(), after.ledger()];
+        let change = Ledger {
+            grown: is.grown - was.grown,
+            endowed: is.endowed - was.endowed,
+            eaten: is.eaten - was.eaten,
+            buried: is.buried - was.buried,
+        };
+        assert_eq!(change, entry, "the ledger differs");
+        assert_eq!(after.tick(), before.tick() + 1);
+    }
+
+    /// Whether `to` is the nearest of the cells with the most sugar that a forager may move to.
+    fn is_best(land: &[u8], taken: &[bool], forager: &Forager, to: u32) -> bool {
+        let choices = Self::choices(land, taken, forager);
+        let rank = |(_, level, distance): (u32, u8, u32)| (level, Reverse(distance));
+        let best = choices.clone().map(rank).max().expect("its own cell");
+        choices.into_iter().any(|choice| choice.0 == to && rank(choice) == best)
+    }
+
+    /// Cells that a forager may move to, with their sugar and distance: its own, and the free ones
+    /// on its row or column within its vision, measured around the torus.
+    fn choices<'a>(
+        land: &'a [u8],
+        taken: &'a [bool],
+        forager: &'a Forager,
+    ) -> impl Iterator<Item = (u32, u8, u32)> + Clone + 'a {
+        let side = Sugarscape::SIDE;
+        let apart = move |a: u32, b: u32| a.abs_diff(b).min(side - a.abs_diff(b));
+        let (row, column) = (forager.cell / side, forager.cell % side);
+        let across = (0..side).map(move |x| row * side + x);
+        let down = (0..side).filter(move |&y| y != row).map(move |y| y * side + column);
+        across
+            .chain(down)
+            .map(move |cell| (cell, apart(cell / side, row) + apart(cell % side, column)))
+            .filter(move |&(cell, distance)| {
+                cell == forager.cell || (!taken[cell as usize] && distance <= forager.vision)
+            })
+            .map(|(cell, distance)| (cell, land[cell as usize], distance))
+    }
+
+    /// Somebody who has just arrived: of age zero, with traits in range, on a free cell.
+    fn is_newcomer(colony: &Colony, forager: &Forager, taken: &mut [bool]) {
+        let inside =
+            |value: u64, [low, high]: [u32; 2]| (low.into()..=high.into()).contains(&value);
+        assert!(inside(forager.vision.into(), colony.vision), "vision out of range");
+        assert!(inside(forager.metabolism.into(), colony.metabolism), "metabolism out of range");
+        assert!(inside(forager.sugar, colony.endowment), "endowment out of range");
+        let lifespan = forager.lifespan.zip(colony.lifespan);
+        assert!(
+            lifespan.is_none_or(|(span, range)| inside(span.into(), range)),
+            "lifespan out of range"
+        );
+        assert_eq!(
+            forager.lifespan.is_some(),
+            colony.lifespan.is_some(),
+            "a lifespan without rule R"
+        );
+        assert_eq!(forager.age, 0, "a newcomer with an age");
+        let cell = &mut taken[forager.cell as usize];
+        assert!(!std::mem::replace(cell, true), "two foragers on one cell");
     }
 }

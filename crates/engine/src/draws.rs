@@ -53,6 +53,20 @@ pub enum Purpose {
     Direction = 25,
     /// Precedence among equally good cells for a newborn. The entity is the cell.
     Cradle = 26,
+    /// Where somebody arrives on the book's sugarscape.
+    Landing = 27,
+    /// Vision of somebody on the book's sugarscape.
+    Sight = 28,
+    /// Metabolism of somebody on the book's sugarscape.
+    Burning = 29,
+    /// Sugar that somebody brings to the book's sugarscape.
+    Endowment = 30,
+    /// Lifespan of somebody on the book's sugarscape.
+    Span = 31,
+    /// Order of moves on the book's sugarscape.
+    Activation = 32,
+    /// Which of the equally good cells somebody on the book's sugarscape takes.
+    Tie = 33,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

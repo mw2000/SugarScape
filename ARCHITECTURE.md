@@ -144,7 +144,7 @@ The base install needs `NumPy` and `pandas` alone. Environments for learning loa
 
 ## ADR 14: published models stand apart
 
-`crates/classics` holds models with known answers. Two have no map and none has a tick like that of ADR 1, so building them into the engine would add settings that no economy uses. They share the engine's `Draws`, each under a `Purpose` of its own, and the statistics of `crates/metrics`, because those are what they test. `sugarscape classic` runs them from TOML. It writes no manifest: a table of a small model is repeated by running it again.
+`crates/classics` holds models with known answers. Two have no map and none has a tick like that of ADR 1: the book's sugarscape moves people one after another, each seeing where the earlier ones went, and replaces the dead at once. Building them into the engine would add settings that no economy uses. They share the engine's `Draws`, each under a `Purpose` of its own, and the statistics of `crates/metrics`, because those are what they test. `sugarscape classic` runs them from TOML. It writes no manifest: a table of a small model is repeated by running it again.
 
 A model is accepted with a number that somebody else derived or published, and its page says whether that was reproduced, in part, or not. Where a theory can be solved exactly or numerically, E2E compares with the solution and not with an earlier run.
 

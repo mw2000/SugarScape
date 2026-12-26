@@ -1,0 +1,22 @@
+# Epstein and Axtell's Chapter II on the sugarscape of their Figure II-1, under rule G1 and rule M.
+# Ranges are inclusive and drawn from uniformly. Everything is observed at tick 500.
+# carrying-capacity: 400 founders who live until they starve and are not replaced (Figure II-4).
+# wealth: 250 founders who live 60 to 100 moves and are replaced at once, rule R[60,100] (Animation II-4).
+# rich-founders: the first with larger endowments, which the book does not state for that run.
+version = 1
+ticks = 500
+settle = 499
+seed = 1
+replications = 1000
+
+[[arms]]
+name = "carrying-capacity"
+sugarscape = { people = 400, vision = [1, 6], metabolism = [1, 4], endowment = [5, 25] }
+
+[[arms]]
+name = "wealth"
+sugarscape = { people = 250, vision = [1, 6], metabolism = [1, 4], endowment = [5, 25], lifespan = [60, 100] }
+
+[[arms]]
+name = "rich-founders"
+sugarscape = { people = 400, vision = [1, 6], metabolism = [1, 4], endowment = [50, 100] }

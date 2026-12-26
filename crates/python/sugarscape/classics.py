@@ -121,6 +121,105 @@ class Segregation:
         return self._native.tick
 
 
+class Sugarscape:
+    """The sugarscape of Epstein and Axtell's Growing Artificial Societies (1996), Chapter II.
+
+    Every tick sugar grows back by `growback` on each cell of the book's 50 by 50 torus, up to its
+    capacity. Then everybody moves once, one after another in a new random order, to the nearest
+    of the free cells with the most sugar that they see along their row and column, collects it
+    all, burns their metabolism, and dies when nothing is left. With a `lifespan` people also die
+    of age, and each of the dead is replaced at once by a newcomer on a random free cell. Every
+    trait is drawn uniformly from its inclusive range, in whole units.
+
+    The defaults are the book's study of wealth, rules ({G1}, {M, R[60,100]}). Without a lifespan
+    and with 400 people it is the study of carrying capacity, rules ({G1}, {M}).
+
+    >>> gini(Sugarscape(seed=1).run(1_000).wealth)  # the book reports 0.503 for its run
+    """
+
+    def __init__(
+        self,
+        *,
+        people: int = 250,
+        vision: tuple[int, int] = (1, 6),
+        metabolism: tuple[int, int] = (1, 4),
+        endowment: tuple[int, int] = (5, 25),
+        lifespan: tuple[int, int] | None = (60, 100),
+        growback: int = 1,
+        seed: int = 0,
+    ) -> None:
+        """Fill the land, and place `people` on distinct random cells."""
+        colony = {
+            "people": people,
+            "vision": list(vision),
+            "metabolism": list(metabolism),
+            "endowment": list(endowment),
+            "lifespan": None if lifespan is None else list(lifespan),
+            "growback": growback,
+        }
+        self._native = _native.Sugarscape(json.dumps(colony), seed)
+
+    def run(self, ticks: int) -> Self:
+        """Advance some ticks, and return the sugarscape itself."""
+        self._native.advance(ticks)
+        return self
+
+    @property
+    def wealth(self) -> NDArray[np.uint64]:
+        """Sugar held by each of the living."""
+        return self._native.wealth
+
+    @property
+    def places(self) -> NDArray[np.uint32]:
+        """Row from the north and column of each of the living."""
+        cells = self._native.foragers[:, 0]
+        return np.stack(np.divmod(cells, _native.Sugarscape.capacity().shape[1]), axis=1)
+
+    @property
+    def vision(self) -> NDArray[np.uint32]:
+        """Cells that each of the living sees in each of the four directions."""
+        return self._native.foragers[:, 1]
+
+    @property
+    def metabolism(self) -> NDArray[np.uint32]:
+        """Sugar that each of the living burns in a move."""
+        return self._native.foragers[:, 2]
+
+    @property
+    def age(self) -> NDArray[np.uint32]:
+        """Moves that each of the living has made."""
+        return self._native.foragers[:, 3]
+
+    @property
+    def lifespan(self) -> NDArray[np.uint32]:
+        """Moves that each of the living will make if not starved first, or 0 without a limit."""
+        return self._native.foragers[:, 4]
+
+    @property
+    def turns(self) -> NDArray[np.uint32]:
+        """Moves of the last tick in their order.
+
+        Columns: the mover's row in the arrays before the tick, its cell before and after, counted
+        by rows from the north, its harvest, and its fate: 0 lives, 1 starves, 2 dies of age.
+        """
+        return self._native.turns
+
+    @property
+    def land(self) -> NDArray[np.uint8]:
+        """Sugar on each cell, by row from the north and column."""
+        return self._native.land
+
+    @property
+    def capacity(self) -> NDArray[np.uint8]:
+        """Capacity of each cell, by row from the north and column: the book's Figure II-1."""
+        return _native.Sugarscape.capacity()
+
+    @property
+    def tick(self) -> int:
+        """Completed ticks."""
+        return self._native.tick
+
+
 def gini(values: NDArray[np.integer] | Sequence[int]) -> float:
     """Return the Gini coefficient of whole numbers: 0 if all are equal, near 1 if one has all."""
     return _native.gini(np.asarray(values, dtype=np.uint64))
