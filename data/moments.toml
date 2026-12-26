@@ -1,0 +1,74 @@
+# Written by data/prepare.py from data/raw/. Do not edit; run the script.
+# United States, 2024. data/README.md describes every series.
+
+[us_birth_rate]
+value = 0.0106
+unit = "births per person and year"
+year = 2024
+method = "SP.DYN.CBRT.IN, crude birth rate per 1,000 people and year, divided by 1,000"
+source = "World Bank, World Development Indicators"
+file = "wdi-usa-SP.DYN.CBRT.IN.json"
+version = "2026-12-16"
+retrieved = "2026-12-26"
+url = "https://api.worldbank.org/v2/country/USA/indicator/SP.DYN.CBRT.IN?format=json&per_page=200"
+license = "CC BY 4.0 (https://datacatalog.worldbank.org/public-licenses#cc-by); the World Bank takes these series from the UN Population Division's World Population Prospects (CC BY 3.0 IGO)"
+
+[us_death_rate]
+value = 0.009
+unit = "deaths per person and year"
+year = 2024
+method = "SP.DYN.CDRT.IN, crude death rate per 1,000 people and year, divided by 1,000"
+source = "World Bank, World Development Indicators"
+file = "wdi-usa-SP.DYN.CDRT.IN.json"
+version = "2026-12-16"
+retrieved = "2026-12-26"
+url = "https://api.worldbank.org/v2/country/USA/indicator/SP.DYN.CDRT.IN?format=json&per_page=200"
+license = "CC BY 4.0 (https://datacatalog.worldbank.org/public-licenses#cc-by); the World Bank takes these series from the UN Population Division's World Population Prospects (CC BY 3.0 IGO)"
+
+[us_elderly_share]
+value = 0.179287302134033
+unit = "fraction of the population"
+year = 2024
+method = "SP.POP.65UP.TO.ZS, population aged 65 and above as a percentage, divided by 100"
+source = "World Bank, World Development Indicators"
+file = "wdi-usa-SP.POP.65UP.TO.ZS.json"
+version = "2026-12-16"
+retrieved = "2026-12-26"
+url = "https://api.worldbank.org/v2/country/USA/indicator/SP.POP.65UP.TO.ZS?format=json&per_page=200"
+license = "CC BY 4.0 (https://datacatalog.worldbank.org/public-licenses#cc-by); the World Bank takes these series from the UN Population Division's World Population Prospects (CC BY 3.0 IGO)"
+
+[us_top_tenth_wealth_share]
+value = 0.6591006111563926
+unit = "fraction of household net worth"
+year = 2024
+method = "Net worth of TopPt1, RemainingTop1 and Next9 over the sum of all groups, mean of the four quarters"
+source = "Federal Reserve Board, Distributional Financial Accounts"
+file = "dfa-networth-levels.csv"
+version = "Fri, 18 Dec 2026 17:00:13 GMT"
+retrieved = "2026-12-26"
+url = "https://www.federalreserve.gov/releases/z1/dataviz/download/dfa-networth-levels.csv"
+license = "Public domain: information on the Board's website may be copied and distributed without permission, citing the Board (https://www.federalreserve.gov/disclaimer.htm)"
+
+[us_top_hundredth_wealth_share]
+value = 0.28304454693392106
+unit = "fraction of household net worth"
+year = 2024
+method = "Net worth of TopPt1 and RemainingTop1 over the sum of all groups, mean of the four quarters"
+source = "Federal Reserve Board, Distributional Financial Accounts"
+file = "dfa-networth-levels.csv"
+version = "Fri, 18 Dec 2026 17:00:13 GMT"
+retrieved = "2026-12-26"
+url = "https://www.federalreserve.gov/releases/z1/dataviz/download/dfa-networth-levels.csv"
+license = "Public domain: information on the Board's website may be copied and distributed without permission, citing the Board (https://www.federalreserve.gov/disclaimer.htm)"
+
+[us_bottom_half_wealth_share]
+value = 0.025877612305333083
+unit = "fraction of household net worth"
+year = 2024
+method = "Net worth of Bottom50 over the sum of all groups, mean of the four quarters"
+source = "Federal Reserve Board, Distributional Financial Accounts"
+file = "dfa-networth-levels.csv"
+version = "Fri, 18 Dec 2026 17:00:13 GMT"
+retrieved = "2026-12-26"
+url = "https://www.federalreserve.gov/releases/z1/dataviz/download/dfa-networth-levels.csv"
+license = "Public domain: information on the Board's website may be copied and distributed without permission, citing the Board (https://www.federalreserve.gov/disclaimer.htm)"

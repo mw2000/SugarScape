@@ -1,0 +1,33 @@
+# Written by data/prepare.py when it downloaded the files beside it.
+
+["dfa-networth-levels.csv"]
+url = "https://www.federalreserve.gov/releases/z1/dataviz/download/dfa-networth-levels.csv"
+publisher = "Federal Reserve Board, Distributional Financial Accounts"
+license = "Public domain: information on the Board's website may be copied and distributed without permission, citing the Board (https://www.federalreserve.gov/disclaimer.htm)"
+retrieved = "2026-12-26"
+version = "Fri, 18 Dec 2026 17:00:13 GMT"
+sha256 = "efca2e1717e86da9178d6a8ac0359c5be6dbfe9f110e255a9cdae10ad422df4b"
+
+["wdi-usa-SP.DYN.CBRT.IN.json"]
+url = "https://api.worldbank.org/v2/country/USA/indicator/SP.DYN.CBRT.IN?format=json&per_page=200"
+publisher = "World Bank, World Development Indicators"
+license = "CC BY 4.0 (https://datacatalog.worldbank.org/public-licenses#cc-by); the World Bank takes these series from the UN Population Division's World Population Prospects (CC BY 3.0 IGO)"
+retrieved = "2026-12-26"
+version = "2026-12-16"
+sha256 = "f8b0cad4b7d209e89945458b59c1ceb4041fa7c1889ddabc5d8daa2ca14be18e"
+
+["wdi-usa-SP.DYN.CDRT.IN.json"]
+url = "https://api.worldbank.org/v2/country/USA/indicator/SP.DYN.CDRT.IN?format=json&per_page=200"
+publisher = "World Bank, World Development Indicators"
+license = "CC BY 4.0 (https://datacatalog.worldbank.org/public-licenses#cc-by); the World Bank takes these series from the UN Population Division's World Population Prospects (CC BY 3.0 IGO)"
+retrieved = "2026-12-26"
+version = "2026-12-16"
+sha256 = "5e652b54f49af4f6c6be363e8434b3dc79414ead4e2d2bb7163a5325957247e2"
+
+["wdi-usa-SP.POP.65UP.TO.ZS.json"]
+url = "https://api.worldbank.org/v2/country/USA/indicator/SP.POP.65UP.TO.ZS?format=json&per_page=200"
+publisher = "World Bank, World Development Indicators"
+license = "CC BY 4.0 (https://datacatalog.worldbank.org/public-licenses#cc-by); the World Bank takes these series from the UN Population Division's World Population Prospects (CC BY 3.0 IGO)"
+retrieved = "2026-12-26"
+version = "2026-12-16"
+sha256 = "2525578298f3bf3b4fba51c2ad0e6ca0692042a9541ae7407118c62d6ae4df34"
