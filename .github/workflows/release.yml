@@ -1,0 +1,94 @@
+name: Release
+
+# A tag such as v0.2.0 builds everything, publishes the package on PyPI, and drafts a release.
+# Started by hand, it only builds.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheels:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64 }
+          - { os: macos-latest, target: aarch64 }
+          - { os: macos-latest, target: x86_64 }
+          - { os: windows-latest, target: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # One wheel per platform serves every Python from 3.11 on.
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: crates/python
+          target: ${{ matrix.target }}
+          manylinux: auto
+          args: --release --locked --out ../../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.target }}
+          path: dist
+
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          working-directory: crates/python
+          command: sdist
+          args: --out ../../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-source
+          path: dist
+
+  programs:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release --locked
+      - run: tar -czf "sugarscape-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C target/release sugarscape${{ runner.os == 'Windows' && '.exe' || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: program-${{ matrix.os }}
+          path: sugarscape-*.tar.gz
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [wheels, source, programs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # PyPI must name this workflow and environment as a trusted publisher. No password is stored.
+    environment: pypi
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: program-*
+          path: programs
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@release/v1
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --generate-notes dist/* programs/*
+        env:
+          GH_TOKEN: ${{ github.token }}
