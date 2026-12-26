@@ -77,8 +77,12 @@ impl Draws {
     /// All 64 bits of a draw.
     #[must_use]
     pub fn value(self, purpose: Purpose, tick: u32, entity: u32) -> u64 {
-        let keyed = Self::mix(self.0) ^ purpose as u64;
-        Self::mix(Self::mix(keyed) ^ (u64::from(tick) << 32 | u64::from(entity)))
+        self.stream(purpose).value(tick, entity)
+    }
+
+    /// The draws for one purpose, for loops that take many of them.
+    pub(crate) fn stream(self, purpose: Purpose) -> Stream {
+        Stream(Self::mix(Self::mix(self.0) ^ purpose as u64))
     }
 
     /// Uniform in `0..limit`, with bias below `limit / 2^64`.
@@ -98,5 +102,15 @@ impl Draws {
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         z ^ (z >> 31)
+    }
+}
+
+/// The draws of one seed and purpose, mixed that far once: the same values as `Draws::value`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stream(u64);
+
+impl Stream {
+    pub(crate) fn value(self, tick: u32, entity: u32) -> u64 {
+        Draws::mix(self.0 ^ (u64::from(tick) << 32 | u64::from(entity)))
     }
 }

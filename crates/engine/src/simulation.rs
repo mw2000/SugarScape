@@ -2,7 +2,7 @@ use std::cmp::Reverse;
 
 use tracing::{Span, field, info, instrument};
 
-use crate::draws::{Draws, Purpose};
+use crate::draws::{Draws, Purpose, Stream};
 use crate::family::Estate;
 use crate::market::{Book, Order};
 use crate::terrain::Terrain;
@@ -392,6 +392,7 @@ impl Simulation {
             view.extend(cells.map(|(&site, &units)| if site == OCCUPIED { 0 } else { units }));
         }
         self.sort_seekers();
+        let directions = Draws(self.config.seed).stream(Purpose::Direction);
         let mut proposals = std::mem::take(&mut self.proposals);
         let parts = split(workers, self.seekers.len(), |part| {
             let choose = |&seeker: &Seeker| {
@@ -401,7 +402,7 @@ impl Simulation {
                         let agent = &self.agents[slot];
                         self.destination(agent, path).expect("checked before the tick")
                     }
-                    None => self.choose(seeker),
+                    None => self.choose(seeker, directions),
                 }
             };
             self.seekers[part].iter().map(choose).collect::<Vec<_>>()
@@ -444,17 +445,17 @@ impl Simulation {
     }
 
     /// The place of each direction in this agent's order for this tick, or the same for all.
-    fn turns_of_directions(&self, id: u32) -> [u64; 4] {
+    fn turns_of_directions(&self, directions: Stream, id: u32) -> [u64; 4] {
         if self.config.ties == Ties::Index {
             return [0; 4];
         }
-        let draw = self.draw(Purpose::Direction, id);
+        let draw = directions.value(self.tick, id);
         let lots = [0, 1, 2, 3].map(|direction| (draw >> (16 * direction) & 0xffff, direction));
         lots.map(|lot| lots.iter().map(|other| u64::from(*other < lot)).sum())
     }
 
     /// The cell the rule picks among home and the visible free cells.
-    fn choose(&self, seeker: Seeker) -> u32 {
+    fn choose(&self, seeker: Seeker, directions: Stream) -> u32 {
         const SITE_BITS: u32 = Config::CELLS_MAX.ilog2();
         const TURN_BITS: u32 = SITE_BITS + 2;
         const ORDER_BITS: u32 = TURN_BITS + Config::VISION_MAX.ilog2() + 1;
@@ -463,10 +464,11 @@ impl Simulation {
         const { assert!(ORDER_BITS + Config::CAPACITY_MAX.ilog2() < u64::BITS) };
         // Nearer cells, then earlier directions, and then lower indexes break ties. Flipping the
         // bits turns the order round.
-        let turns = self.turns_of_directions(seeker.id);
+        let turns = self.turns_of_directions(directions, seeker.id);
+        // The fields do not overlap, so each direction's part can be flipped once.
+        let flipped = turns.map(|turn| ORDER ^ turn << SITE_BITS);
         let order = |direction: u32, distance: u32, site: u32| {
-            let turn = turns[direction as usize] << SITE_BITS;
-            ORDER ^ (u64::from(distance) << TURN_BITS | turn | u64::from(site))
+            flipped[direction as usize] ^ (u64::from(distance) << TURN_BITS | u64::from(site))
         };
         let home = seeker.home;
         // Folding keeps the four rays four plain loops. Pulling cells one by one is much slower.
@@ -504,9 +506,8 @@ impl Simulation {
     /// rivals for a cell are looked up near each other.
     #[instrument(level = "trace", skip_all)]
     fn claim(&mut self) {
-        let draws = Draws(self.config.seed);
-        let priority =
-            |seeker: &Seeker| (draws.value(Purpose::Priority, self.tick, seeker.id), seeker.id);
+        let priorities = Draws(self.config.seed).stream(Purpose::Priority);
+        let priority = |seeker: &Seeker| (priorities.value(self.tick, seeker.id), seeker.id);
         for (place, seeker) in (0_u32..).zip(&self.seekers) {
             let target = seeker.aim(&self.employed);
             if target == seeker.home {
@@ -598,12 +599,12 @@ impl Simulation {
 
     /// Rank everyone by draw. Slots follow identities, so the later-born wins an equal draw.
     pub(crate) fn rank(&mut self, purpose: Purpose) {
-        let draws = Draws(self.config.seed);
+        let draws = Draws(self.config.seed).stream(purpose);
         self.order.clear();
         self.order.extend(
             (0_u32..)
                 .zip(&self.agents)
-                .map(|(slot, agent)| (draws.value(purpose, self.tick, agent.id), slot)),
+                .map(|(slot, agent)| (draws.value(self.tick, agent.id), slot)),
         );
         self.order.sort_unstable_by_key(|&rank| Reverse(rank));
     }
