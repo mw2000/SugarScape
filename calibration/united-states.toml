@@ -50,15 +50,15 @@ metric = "top_tenth_share"
 data = "us_top_tenth_wealth_share"
 
 [[moments]]
+metric = "elderly_share"
+data = "us_elderly_share"
+
+[[moments]]
 metric = "bottom_half_share"
 data = "us_bottom_half_wealth_share"
+held_out = true
 
 [[moments]]
 metric = "top_hundredth_share"
 data = "us_top_hundredth_wealth_share"
-held_out = true
-
-[[moments]]
-metric = "elderly_share"
-data = "us_elderly_share"
 held_out = true

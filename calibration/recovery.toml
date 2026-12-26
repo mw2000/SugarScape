@@ -51,12 +51,12 @@ metric = "birth_rate"
 metric = "top_tenth_share"
 
 [[moments]]
-metric = "bottom_half_share"
+metric = "elderly_share"
 
 [[moments]]
-metric = "top_hundredth_share"
+metric = "bottom_half_share"
 held_out = true
 
 [[moments]]
-metric = "elderly_share"
+metric = "top_hundredth_share"
 held_out = true
