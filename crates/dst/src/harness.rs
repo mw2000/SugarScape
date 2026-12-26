@@ -138,6 +138,16 @@ impl Case {
                 0 => Government::WHOLE,
                 _ => random.within(0, Government::WHOLE),
             },
+            saving: match random.below(4) {
+                0 | 1 => 0,
+                2 => Government::WHOLE,
+                _ => random.within(1, Government::WHOLE),
+            },
+            deposit_rate: match random.below(4) {
+                0 => 0,
+                1 => random.within(1, Government::WHOLE),
+                _ => random.within(1, 300),
+            },
         }
     }
 

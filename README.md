@@ -122,7 +122,7 @@ death, births paid for by parents, inheritance, bilateral barter at whole-unit
 prices, money, uniform-price and discriminatory call auctions, taxes on sales,
 income, wealth and estates, universal or targeted transfers paid from a real
 treasury, money creation, firms that hire at a labor auction, invest, and can
-automate, set their own prices, open and close, a bank that lends by creating money and can fail, votes on an income
+automate, set their own prices, open and close, a bank that lends by creating money, can fail, and keeps savers' deposits, votes on an income
 tax, audited accounts of goods, capital, money and debt, snapshots,
 replay, paired experiments, sweeps, inequality, welfare and mobility statistics,
 and Parquet output. Python bindings offer batches of worlds, Gymnasium and
@@ -169,6 +169,18 @@ tax, a basic income, firms, and a bank (`--full`):
 | 1,000 | 314 | 1.0 M | 1.5 M | 3,060 | 0.29 / 0.58 | 4 MiB |
 | 10,000 | 3,468 | 1.0 M | 1.4 M | 273 | 3.1 / 6.8 | 9 MiB |
 | 100,000 | 26,211 | 0.5 M | 0.8 M | 16 | 53 / 126 | 61 MiB |
+
+Deposits (ADR 16) add 8 bytes to every agent, whether anyone saves or not: peak memory at a
+million founders rises from 316 to 332 MiB. Speed did not change beyond the spread between runs.
+Agent-steps/s over 100 ticks, medians of five runs interleaved with those of commit `b180108`
+before them, with the range:
+
+| World | Before | After |
+| --- | ---: | ---: |
+| default rules, 100,000 founders | 6.77 M (6.02–7.52) | 7.20 M (6.03–7.55) |
+| default rules, 1,000,000 founders | 2.41 M (2.18–2.42) | 2.32 M (2.23–2.39) |
+| `--full`, 100,000 founders | 0.65 M (0.60–0.67) | 0.61 M (0.60–0.71) |
+| `--workload saving`: `--full` with half of all money on deposit | | 0.64 M (0.56–0.70) |
 
 `--threads` shares the work of one world, with the same history. It pays only
 in large ones. Agent-steps/s, medians of three; the last two rows are single

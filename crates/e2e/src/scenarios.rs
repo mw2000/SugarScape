@@ -61,6 +61,8 @@ entrants = 2
 reserve = 4000
 leverage = 3
 interest = 900
+saving = 4000
+deposit_rate = 30
 
 [[arms]]
 name = "control"
@@ -440,6 +442,7 @@ impl Scenarios {
             lifespan: 9,
             wealth: [sugar, 0],
             cash: 0,
+            deposit: 0,
             income: 0,
             origin: None,
         }

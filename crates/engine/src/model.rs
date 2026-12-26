@@ -22,6 +22,8 @@ pub struct Agent {
     pub wealth: Basket,
     /// Money held.
     pub cash: u64,
+    /// Money kept at the bank, which owes it back. Zero in a world where nobody saves.
+    pub deposit: u64,
     /// Sales revenue, wages, dividends, and payments from the bank since the last assessment. Zero in a world without a government.
     pub income: u64,
     /// Family the agent was born into. Founders have none.
@@ -29,6 +31,12 @@ pub struct Agent {
 }
 
 impl Agent {
+    /// Cash and deposits together.
+    #[must_use]
+    pub fn money(&self) -> u64 {
+        self.cash + self.deposit
+    }
+
     /// Ticks lived after some completed ticks of the world.
     ///
     /// # Panics
@@ -99,6 +107,14 @@ pub struct Money {
     pub covered: u64,
     /// Debt written off. Not moved: the money stays where it was spent.
     pub defaulted: u64,
+    /// Agents' cash into their deposits.
+    pub deposited: u64,
+    /// Deposits back into cash, for spending, taxes, stakes, or the estates of the dead.
+    pub withdrawn: u64,
+    /// The vault to deposits, as interest on them.
+    pub deposit_interest: u64,
+    /// Interest owed on deposits that the vault could not pay. Forgiven, not moved.
+    pub unpaid: u64,
 }
 
 /// Every movement of goods and money during one tick.

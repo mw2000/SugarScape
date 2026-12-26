@@ -47,7 +47,7 @@ impl Oracle {
             // The youngest are newborn, and the oldest die in the first tick.
             let oldest = if config.mixed_ages { i64::from(agent.lifespan) - 1 } else { 0 };
             assert!((-oldest..=0).contains(&i64::from(agent.born)), "an impossible first age");
-            assert_eq!((agent.cash, agent.income), (config.cash.into(), 0));
+            assert_eq!((agent.cash, agent.deposit, agent.income), (config.cash.into(), 0, 0));
         }
         let goods = if config.spice.is_some() { vec![0, 1] } else { vec![0] };
         let capacities = simulation.capacities().clone();
@@ -247,7 +247,9 @@ impl Oracle {
                 |a: &Agent| a.origin.is_some_and(|origin| origin.parents.contains(&deceased.id));
             let mut heirs: Vec<_> = self.agents.values_mut().filter(|a| is_child(a)).collect();
             let orphaned = heirs.is_empty() || !self.config.inheritance;
-            let mut cash = deceased.cash;
+            // Deposits are paid out to the estate.
+            flows.money.withdrawn += deceased.deposit;
+            let mut cash = deceased.cash + deceased.deposit;
             match (&self.config.government, orphaned) {
                 (None, true) => flows.money.lost += std::mem::take(&mut cash),
                 (Some(_), true) => {
@@ -402,6 +404,7 @@ impl Oracle {
                 lifespan: from(3).lifespan,
                 wealth: [0, 0],
                 cash: 0,
+                deposit: 0,
                 income: 0,
                 origin: Some(Origin {
                     parents: [first, second],
@@ -436,7 +439,7 @@ impl Oracle {
         assert_eq!(simulation.bank(), self.bank, "bank after tick {}", self.tick);
         assert_eq!(simulation.prices(), self.prices, "prices after tick {}", self.tick);
         assert_eq!(simulation.config(), &self.config, "policy after tick {}", self.tick);
-        let money = self.agents.values().map(|agent| agent.cash).sum::<u64>()
+        let money = self.agents.values().map(|agent| agent.cash + agent.deposit).sum::<u64>()
             + self.firms.iter().map(|firm| firm.cash).sum::<u64>()
             + self.treasury
             + self.bank.vault;

@@ -1,6 +1,6 @@
 # Architecture
 
-`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/classics` holds published models to test methods on. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 8.
+`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/classics` holds published models to test methods on. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 9.
 
 ## Why start again?
 
@@ -15,11 +15,11 @@ Use contiguous row-major cells and living agents sorted by identity. Identities 
 3. **Hire.** Firms and agents without a path of their own meet at a labor auction, as in ADR 9. Those hired stay home. Firms then produce, wear out capital, and invest.
 4. **Move.** The highest seeded priority wins each destination (larger ID breaks ties). Losers stay. No swaps or fallback search. This avoids order-dependent access to vacated land.
 5. **Live.** Harvest everything on the cell, unless employed, and eat up to metabolism. Agents left without any one good, or as old as their lifespan, die and leave the map.
-6. **Bequeath.** With inheritance, split each estate, good by good, equally among the children still alive after step 5; leftover units go to the eldest, one each. Without inheritance or heirs, destroy it. Cash with heirs pays the estate tax and is then split the same way; cash without heirs falls to the treasury, or is lost where there is no government. A firm goes whole and untaxed to the eldest child, or else to anyone alive by lot.
+6. **Bequeath.** The bank pays the deposits of the dead into their estates. With inheritance, split each estate, good by good, equally among the children still alive after step 5; leftover units go to the eldest, one each. Without inheritance or heirs, destroy it. Cash with heirs pays the estate tax and is then split the same way; cash without heirs falls to the treasury, or is lost where there is no government. A firm goes whole and untaxed to the eldest child, or else to anyone alive by lot.
 7. **Trade.** Every pair of agents on adjacent cells bargains once, as in ADR 5.
 8. **Breed.** In descending order of a seeded draw, each agent of fertile age holding more than one endowment of every good pairs with the eligible adjacent agent of the highest draw. Their child takes the free cell next to either of them with the most goods, by lot among equals; without one there is no birth. The parents pay the child's endowment, half each, the proposer the odd unit. The child takes each trait from either parent by a fair draw. Nobody has two children in a tick. There are no sexes. Newborns have no cash.
 9. **Exchange.** Auction sugar, then spice, against money among all agents and firms, as in ADR 6. Repeat until a round sells nothing or the configured number of rounds is reached.
-10. **Reckon.** Firms pay the bank and their owners, owners close firms, and the bank pays the public, as in ADR 10. Then new firms open, as in ADR 12.
+10. **Reckon.** Firms pay the bank and their owners, owners close firms, and the bank pays the public, as in ADR 10. Where people save, the bank first pays interest on deposits, and afterwards savers bring their deposits back to their share, as in ADR 16. Then new firms open, as in ADR 12.
 11. **Govern.** When the number of the new tick is a multiple of the period, hold any vote, assess taxes and pay transfers, as in ADR 7.
 12. **Audit.** Recount every account and reconcile each on its own. Transfers within an account, such as inheritance, barter and sales between agents, appear in no equation, so any leak in them breaks one.
 
@@ -29,10 +29,11 @@ Use contiguous row-major cells and living agents sorted by identity. Identities 
 | hands, per good | harvested, supplied, refunded | consumed, expired, staked |
 | firms' stocks, per good | produced | supplied, invested, refunded |
 | capital | invested, staked | worn, scrapped |
-| agents' cash | transferred, wages, dividends, distributed, refunded | taxes, escheated, lost, takings, staked |
+| agents' cash | transferred, wages, dividends, distributed, refunded, withdrawn | taxes, escheated, lost, takings, staked, deposited |
 | firms' cash | takings, lent, staked | wages, dividends, interest, repaid, refunded |
 | treasury | taxes, escheated, issued | transferred |
-| the bank's vault | interest | distributed, covered |
+| the bank's vault | interest | distributed, covered, deposit interest |
+| deposits | deposited, deposit interest | withdrawn |
 | the bank's deficit | defaulted | covered |
 | debt | lent | repaid, defaulted |
 
@@ -82,7 +83,7 @@ The oracle finds each limit by bisecting on willingness, lists every clearing pr
 
 A government owns one account, the treasury, and can spend only what is in it. Its sources are taxes, cash without heirs, and money it creates up to `mint` per period; its only use is transfers. It cannot borrow, buy goods, or employ anyone, and there is one government per world. Firms pay no tax of their own.
 
-At each assessment every agent first pays income tax on its auction revenue, wages, dividends and payments from the bank since the last one, by marginal brackets, then wealth tax on the cash left. Sales tax and estate tax are collected as they arise. Income is revenue, not profit, and harvests, barter, transfers and bequests are not income. Taxes round down to whole units. Tax beyond an agent's cash is forgiven and reported as `uncollected`, so no one owes money.
+At each assessment every agent first pays income tax on its auction revenue, wages, dividends and payments from the bank since the last one, by marginal brackets, then wealth tax on the money left, deposits included. Sales tax and estate tax are collected as they arise. Income is revenue, not profit, and harvests, barter, transfers and bequests are not income. Taxes round down to whole units. Tax beyond an agent's cash and deposits is forgiven and reported as `uncollected`, so no one owes money.
 
 The promise is `transfer` per person, to everyone or to those with less cash than `below`. Money is created only if the treasury falls short of the promise. If the funds are still too small, everybody's payment is cut alike, the gap is reported as `shortfall`, and the indivisible remainder stays in the treasury. An unfunded basic income therefore cannot occur, unlike in the Python model.
 
@@ -116,7 +117,7 @@ A firm can owe up to `collateral` of its capital at the last price. All loans to
 
 The bank covers a loss by destroying money from its vault. What the vault cannot cover stays on its books as a deficit, during which it lends nothing, and later interest goes there first. Money of a failed loan therefore stays in circulation, but debt and deficit together can never exceed `leverage` times the reserve, which bounds all money. The vault never has money while there is a deficit.
 
-The bank belongs to everyone. What it holds above its founding reserve is paid out equally each tick. Agents hold cash and cannot deposit, borrow, or run on the bank.
+The bank belongs to everyone. What it holds above its founding reserve is paid out equally each tick, after any interest on deposits. Agents cannot borrow or run on the bank; ADR 16 lets them deposit.
 
 ## ADR 11: voting on a tax
 
@@ -170,6 +171,8 @@ Every quantity in the engine is a whole number. A remainder never disappears: ea
 | transfers, and what the bank pays out | one coin | equal parts rounded down; the rest stays in the treasury or the vault |
 | a credit line, and a firm's part of what the bank can lend | one coin | down, for the bank |
 | interest | one coin | up, for the bank: any debt at a positive rate costs at least one coin |
+| a deposit | one coin | down, for the saver: the rest of their share stays in cash |
+| interest on deposits | one coin | down, for the bank; when it falls short, equal shares of what is owed, rounded down, and the rest stays in the vault |
 | identities, ages, ticks | one | none |
 
 Statistics in `crates/metrics` are floating point and never return to the engine.
@@ -177,3 +180,14 @@ Statistics in `crates/metrics` are floating point and never return to the engine
 Two of these rules can shape a result. First, prices, wages and taxes are coarse when a unit of goods costs a few coins. `experiments/scales.toml` counts the same economy in coins of four sizes, which changes nothing but rounding, and any study in which prices fall far should be repeated that way: multiply `cash`, the cash of firms, the bank's `reserve`, the `transfer`, the `mint`, and the thresholds of tax brackets by one factor. Second, a firm loses up to one unit of output per tick. With default productivity, one worker and the founding capital of 100, that is 0.6 of 12.6 units, or 5%; for large firms it is nothing.
 
 Goods have no such factor. An auction sells one unit per buyer and round, barter exchanges one unit per deal, and firms grow by at least one unit of capital, so a world with ten times the goods is another economy and not the same one in finer units.
+
+## ADR 16: deposits and saving
+
+With `saving`, people keep that share of their money, cash and deposits together, at the bank, rounded down. At the end of each reckoning, after the bank has paid, each saver deposits or withdraws until the deposit is that share again. The bank keeps every deposit whole and still lends only by creating money against its own funds, as in ADR 10: a deposit is matched by the cash handed in, so deposits fund no loan, a default cannot reach them, and there is nothing to run on. What saving changes is who receives the bank's earnings, and how much money people hold as cash.
+
+The bank promises `deposit_rate` per tick on each deposit, rounded down, and pays it from what it holds above its founding reserve, before the public gets anything. Interest on deposits is income, and it stays on deposit. When the bank holds less than is due, each depositor gets the same share of what is owed, rounded down; the rest is reported as `unpaid` and forgiven, and what does not divide stays in the vault. The reserve is never touched, because a bank that paid more than it earned would soon lend nothing. A high rate therefore hands the bank's earnings to depositors in proportion to their deposits, where without saving they go to everyone equally.
+
+Deposits count as money everywhere except at the market: in preferences, least wages, the wealth tax, the means test of transfers, and votes by cash. Taxes and a founder's stake come out of cash first and then out of the deposit. Bids at an auction are limited to cash, because a round of auctions does not wait for the bank.
+
+Saving is a fixed share and not a decision. Agents do not respond to the rate, and the share stands in for a motive the model lacks, as `thrift` does in ADR 6. Nothing in the model sets the rate either: it is the bank's promise, and the bank cannot fail on it.
+

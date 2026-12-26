@@ -23,7 +23,7 @@ const USAGE: &str = "usage:
   sugarscape classic MODEL.toml [--jobs N]                  run a published model
   sugarscape inspect FILE.snapshot                          describe a saved state
   sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases]
-                     [--workload fixed|starving|renewing|full | --full]
+                     [--workload fixed|starving|renewing|full|saving | --full]
                                                             time one world, in default rules
                                                             (starving) or another workload
   sugarscape suite [--largest N] [--runs N] [--threads N]   time every workload, 1,000 founders up

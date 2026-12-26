@@ -9,16 +9,16 @@ use crate::{
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 /// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
-const SETTINGS: usize = 50 + 2 * Government::BRACKETS_MAX;
+const SETTINGS: usize = 52 + 2 * Government::BRACKETS_MAX;
 /// Magic, version, settings, the seed, tick, identities, population, number of firms, treasury,
 /// the bank's two sides, and two prices.
 const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 4 * 4 + 5 * 8;
 /// One good on one cell.
 const SITE_BYTES: u64 = 4;
-/// Nine 32-bit fields, two holdings, cash, income, and the wealth of the parents.
-const AGENT_BYTES: u64 = 9 * 4 + 5 * 8;
+/// Nine 32-bit fields, two holdings, cash, deposit, income, and the wealth of the parents.
+const AGENT_BYTES: u64 = 9 * 4 + 6 * 8;
 /// Owner, idle ticks, cash, stock, capital, debt, and price.
 const FIRM_BYTES: u64 = 2 * 4 + 5 * 8;
 /// Parent of a founder, and owner of a firm that is closed or in a world where nobody is alive.
@@ -163,9 +163,10 @@ impl Simulation {
         let money = config.money(*tick) + config.credit.map_or(0, |credit| credit.limit());
         let assessed = config.government.as_ref().map_or(0, |g| u64::from(tick % g.period));
         let auctions = config.market.map_or(0, |m| u64::from(m.rounds) * config.goods() as u64);
-        let salaries = config.industry.map_or(0, |_| 3);
+        let saves = config.credit.is_some_and(|credit| credit.saving > 0);
+        let salaries = config.industry.map_or(0, |_| 3 + u64::from(saves));
         let earned = money * assessed * (auctions + salaries);
-        let cash: u128 = agents.iter().map(|agent| u128::from(agent.cash)).sum();
+        let cash: u128 = agents.iter().map(|agent| u128::from(agent.money())).sum();
         let tills: u128 = firms.iter().map(|firm| u128::from(firm.cash)).sum();
         let everywhere = cash + tills + u128::from(*treasury) + u128::from(bank.vault);
         if everywhere > u128::from(config.money(*tick)) + owed {
@@ -176,6 +177,9 @@ impl Simulation {
         }
         if agents.iter().any(|agent| agent.income > earned) {
             return Err(Error::Snapshot("impossible income"));
+        }
+        if !saves && agents.iter().any(|agent| agent.deposit > 0) {
+            return Err(Error::Snapshot("a deposit where nobody saves"));
         }
         if (0..2).any(|good| {
             let is_sold = config.industry.is_some() && good < config.goods();
@@ -323,8 +327,15 @@ impl Simulation {
                 industry.entrants,
             ]
         }));
-        put(&config.credit.map_or([0; 4], |credit| {
-            [credit.reserve, credit.leverage, credit.interest, credit.collateral]
+        put(&config.credit.map_or([0; 6], |credit| {
+            [
+                credit.reserve,
+                credit.leverage,
+                credit.interest,
+                credit.collateral,
+                credit.saving,
+                credit.deposit_rate,
+            ]
         }));
         put(&[u32::from(config.torus), u32::from(config.landscape == Landscape::Scattered)]);
         put(&[u32::from(config.mixed_ages), u32::from(config.ties == Ties::Index)]);
@@ -374,7 +385,9 @@ impl Simulation {
             ] {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
-            for value in [agent.wealth[0], agent.wealth[1], agent.cash, agent.income, wealth] {
+            for value in
+                [agent.wealth[0], agent.wealth[1], agent.cash, agent.deposit, agent.income, wealth]
+            {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }
@@ -478,6 +491,8 @@ impl Reader<'_> {
             leverage: self.u32()?,
             interest: self.u32()?,
             collateral: self.u32()?,
+            saving: self.u32()?,
+            deposit_rate: self.u32()?,
         };
         Ok((credit.reserve > 0).then_some(credit))
     }
@@ -529,11 +544,24 @@ impl Reader<'_> {
         let (born, lifespan) = (self.u32()?.cast_signed(), self.u32()?);
         let parents = self.range()?;
         let wealth = [self.u64()?, self.u64()?];
-        let (cash, income, inherited) = (self.u64()?, self.u64()?, self.u64()?);
+        let (cash, deposit) = (self.u64()?, self.u64()?);
+        let (income, inherited) = (self.u64()?, self.u64()?);
         let origin = match (parents, inherited) {
             ([NOBODY, NOBODY], 0) => None,
             _ => Some(Origin { parents, wealth: inherited }),
         };
-        Ok(Agent { id, position, vision, metabolism, born, lifespan, wealth, cash, income, origin })
+        Ok(Agent {
+            id,
+            position,
+            vision,
+            metabolism,
+            born,
+            lifespan,
+            wealth,
+            cash,
+            deposit,
+            income,
+            origin,
+        })
     }
 }

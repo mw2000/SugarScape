@@ -231,7 +231,7 @@ impl Simulation {
         let site = self.proposals[slot] as usize;
         let worth = goods.map(|good| {
             let units = u128::from(self.land[good][site]) * u128::from(agent.metabolism[good]);
-            (units * u128::from(agent.cash)).div_ceil(thrift * u128::from(agent.wealth[good]))
+            (units * u128::from(agent.money())).div_ceil(thrift * u128::from(agent.wealth[good]))
         });
         let wage = u64::try_from(worth.sum::<u128>()).expect("money times two settings");
         Some(Self::marked_up(wage.max(1), action.markup.unwrap_or(0)))
@@ -356,7 +356,7 @@ impl Simulation {
             }
             let draws = Draws(self.config.seed);
             let able = self.agents.iter().enumerate().filter(|(_, agent)| {
-                agent.cash >= cash
+                agent.money() >= cash
                     && agent.wealth[good] > capital + u64::from(agent.metabolism[good])
             });
             let mut founders: Vec<_> = able
@@ -376,6 +376,7 @@ impl Simulation {
                     |&number: &usize| self.firms.get(number).is_none_or(|f| f.owner.is_none());
                 let Some(number) = numbers.find(is_closed) else { break };
                 let founder = &mut self.agents[slot];
+                founder.raise(cash, &mut flows.money);
                 founder.cash -= cash;
                 founder.wealth[good] -= capital;
                 flows.money.staked += cash;

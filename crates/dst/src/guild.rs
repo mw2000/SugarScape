@@ -91,8 +91,9 @@ impl Oracle {
         let thrift = action.thrift.or(self.config.market.map(|market| market.thrift));
         let mut least = 0;
         for &good in &self.goods {
-            let gain =
-                u64::from(agent.metabolism[good]) * u64::from(self.land[good][site]) * agent.cash;
+            let gain = u64::from(agent.metabolism[good])
+                * u64::from(self.land[good][site])
+                * (agent.cash + agent.deposit);
             let falls_short =
                 |wage: u64| wage * u64::from(thrift.expect("a market")) * agent.wealth[good] < gain;
             least += if gain == 0 { 0 } else { Self::last(gain, falls_short) + 1 };
@@ -194,6 +195,9 @@ impl Oracle {
             self.firms[number] = firm;
             self.retire(industry, number, flows);
         }
+        if let Some(credit) = self.config.credit.filter(|credit| credit.saving > 0) {
+            self.pay_depositors(credit, flows);
+        }
         if let Some(Credit { reserve, .. }) = self.config.credit {
             let everyone: Vec<u32> = self.agents.keys().copied().collect();
             let people = everyone.len() as u64;
@@ -204,6 +208,50 @@ impl Oracle {
                     self.pay(id, 1);
                 }
             }
+        }
+        if let Some(credit) = self.config.credit.filter(|credit| credit.saving > 0) {
+            self.rebalance(credit, flows);
+        }
+    }
+
+    /// Interest on deposits from the vault above the reserve, cut alike for everyone if it falls
+    /// short.
+    fn pay_depositors(&mut self, credit: Credit, flows: &mut Flows) {
+        let is_assessed = self.config.government.is_some();
+        let rate = u64::from(credit.deposit_rate);
+        let owed: BTreeMap<u32, u64> =
+            self.agents.values().map(|a| (a.id, a.deposit * rate / 10_000)).collect();
+        let total: u64 = owed.values().sum();
+        let vault = self.bank.vault.saturating_sub(credit.reserve.into());
+        for (id, due) in owed {
+            // The largest payment whose share of the vault is no more than the share owed.
+            let paid = if total <= vault {
+                due
+            } else {
+                Self::last(due, |paid| paid * total <= due * vault)
+            };
+            let agent = self.agents.get_mut(&id).expect("alive");
+            agent.deposit += paid;
+            if is_assessed {
+                agent.income += paid;
+            }
+            self.bank.vault -= paid;
+            flows.money.deposit_interest += paid;
+            flows.money.unpaid += due - paid;
+        }
+    }
+
+    /// Each saver keeps the largest deposit within their share of their money.
+    fn rebalance(&mut self, credit: Credit, flows: &mut Flows) {
+        for agent in self.agents.values_mut() {
+            let money = agent.cash + agent.deposit;
+            let kept = Self::last(money, |kept| kept * 10_000 <= money * u64::from(credit.saving));
+            if kept > agent.deposit {
+                flows.money.deposited += kept - agent.deposit;
+            } else {
+                flows.money.withdrawn += agent.deposit - kept;
+            }
+            (agent.cash, agent.deposit) = (money - kept, kept);
         }
     }
 
@@ -252,7 +300,7 @@ impl Oracle {
                 .filter(|agent| {
                     let left = agent.wealth[good].checked_sub(capital);
                     let is_fed = left.is_some_and(|left| left > agent.metabolism[good].into());
-                    is_fed && agent.cash >= industry.cash.into()
+                    is_fed && agent.cash + agent.deposit >= industry.cash.into()
                 })
                 .map(|agent| (engine.draw(Purpose::Founding, agent.id), agent.id))
                 .collect();
@@ -267,7 +315,7 @@ impl Oracle {
                     break;
                 }
                 let founder = self.agents.get_mut(&id).expect("alive");
-                founder.cash -= u64::from(industry.cash);
+                Self::spend(founder, industry.cash.into(), flows);
                 founder.wealth[good] -= capital;
                 flows.money.staked += u64::from(industry.cash);
                 flows.staked[good] += capital;

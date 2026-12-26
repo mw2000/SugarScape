@@ -3,7 +3,7 @@
 Deterministic simulation testing, run by the `sim` binary. Each seed draws a
 small hostile world and a shock history, and runs it past the death of every
 founder, for several generations when there are births. Many worlds have money,
-auctions, firms, banks that cannot survive their loans, and governments with
+auctions, firms, savers, banks that cannot survive their loans, and governments with
 extreme tax rates or votes on them. Every tick is compared
 with `Oracle`, a slow restatement of the rules that shares no code with the
 engine and takes only its random draws, and with a second engine resumed from a

@@ -157,6 +157,7 @@ impl Simulation {
             lifespan: inherit(3).lifespan,
             wealth: [0; 2],
             cash: 0,
+            deposit: 0,
             income: 0,
             origin: Some(Origin {
                 parents: parents.map(|parent| parent.id),

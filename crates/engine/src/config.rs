@@ -218,6 +218,8 @@ impl Config {
             (within(credit.leverage, Self::LEVERAGE_MAX), "leverage out of range"),
             (credit.interest <= whole, "interest out of range"),
             (credit.collateral <= whole, "collateral out of range"),
+            (credit.saving <= whole, "saving out of range"),
+            (credit.deposit_rate <= whole, "deposit rate out of range"),
         ];
         match checks.iter().find(|(holds, _)| !holds) {
             Some((_, broken)) => Err(Error::Config(broken)),
@@ -342,12 +344,12 @@ const _: () = {
 };
 
 // Income over a period fits u64: at most all money for one unit of each good in every auction,
-// and once a tick as wages, as dividends, and from the bank.
+// and once a tick as wages, as dividends, from the bank, and as interest on deposits.
 const _: () = {
     let firms = Config::FIRMS_MAX as u128 * Config::CASH_MAX as u128;
     let bank = Config::RESERVE_MAX as u128 * (1 + Config::LEVERAGE_MAX as u128);
     let minted = Config::MINT_MAX as u128 * Config::TICKS_MAX as u128;
     let money = Config::MONEY_MAX as u128 + firms + bank + minted;
-    let streams = (2 * Config::ROUNDS_MAX as u128 + 3) * Config::PERIOD_MAX as u128;
+    let streams = (2 * Config::ROUNDS_MAX as u128 + 4) * Config::PERIOD_MAX as u128;
     assert!(money * streams < 1 << 64);
 };

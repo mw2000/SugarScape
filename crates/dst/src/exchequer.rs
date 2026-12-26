@@ -86,7 +86,7 @@ impl Oracle {
 
     fn auction(&mut self, market: Market, good: usize, engine: &Simulation, flows: &mut Flows) {
         let rate = self.config.government.as_ref().map_or(0, |g| g.sales_tax);
-        let everything: u64 = self.agents.values().map(|agent| agent.cash).sum();
+        let everything: u64 = self.agents.values().map(|agent| agent.cash + agent.deposit).sum();
         let mut bids = BTreeMap::new();
         let mut asks = BTreeMap::new();
         for agent in self.agents.values() {
@@ -94,11 +94,13 @@ impl Oracle {
             let action = self.actions.get(&agent.id).copied().unwrap_or_default();
             let thrift = action.thrift.unwrap_or(market.thrift);
             let pays = |price: u64| price + Self::percent(price, rate);
+            // Deposits are worth as much as cash, but only cash pays.
+            let money = agent.cash + agent.deposit;
             let wants = |price: u64| {
                 let cost = pays(price);
-                cost < agent.cash && {
+                cost <= agent.cash && cost < money && {
                     let (value, scale) =
-                        Self::worth(agent, good, agent.wealth[good] + 1, agent.cash - cost, thrift);
+                        Self::worth(agent, good, agent.wealth[good] + 1, money - cost, thrift);
                     value >= cost * scale
                 }
             };
@@ -109,7 +111,7 @@ impl Oracle {
             let refuses = |price: u64| {
                 agent.wealth[good] < 2 || {
                     let kept = agent.wealth[good] - 1;
-                    let (value, scale) = Self::worth(agent, good, kept, agent.cash + price, thrift);
+                    let (value, scale) = Self::worth(agent, good, kept, money + price, thrift);
                     value > price * scale
                 }
             };
@@ -154,7 +156,7 @@ impl Oracle {
                 };
                 let thrift = self.actions.get(&id).and_then(|action| action.thrift);
                 part(agent.metabolism[good], agent.wealth[good])
-                    + part(thrift.unwrap_or(market.thrift), agent.cash)
+                    + part(thrift.unwrap_or(market.thrift), agent.cash + agent.deposit)
             };
             let before = happiness(&self.agents, buyer);
             let customer = self.agents.get_mut(&buyer).expect("alive");
@@ -199,7 +201,8 @@ impl Oracle {
                 .values()
                 .map(|other| i128::from(voter.income) - i128::from(other.income))
                 .sum();
-            let weight = if vote.by == Franchise::Cash { i128::from(voter.cash) } else { 1 };
+            let money = i128::from(voter.cash + voter.deposit);
+            let weight = if vote.by == Franchise::Cash { money } else { 1 };
             balance -= lead.signum() * weight;
         }
         Some(match balance.signum() {
@@ -219,10 +222,11 @@ impl Oracle {
                 due += Self::percent(above, rate);
                 rest -= above;
             }
-            let income_tax = if due > agent.cash { agent.cash } else { due };
-            let wealth_tax = Self::percent(agent.cash - income_tax, government.wealth_tax);
+            let income_tax = due.min(agent.cash + agent.deposit);
+            let wealth_tax =
+                Self::percent(agent.cash + agent.deposit - income_tax, government.wealth_tax);
             agent.income = 0;
-            agent.cash -= income_tax + wealth_tax;
+            Self::spend(agent, income_tax + wealth_tax, flows);
             self.treasury += income_tax + wealth_tax;
             flows.money.income_tax += income_tax;
             flows.money.uncollected += due - income_tax;
@@ -231,7 +235,9 @@ impl Oracle {
         let mut poor: Vec<_> = self
             .agents
             .values_mut()
-            .filter(|agent| government.below.is_none_or(|limit| agent.cash < u64::from(limit)))
+            .filter(|agent| {
+                government.below.is_none_or(|limit| agent.cash + agent.deposit < u64::from(limit))
+            })
             .collect();
         let people = poor.len() as u64;
         // The largest equal payment that the treasury and the mint can cover.
@@ -254,6 +260,16 @@ impl Oracle {
         flows.money.issued = issued;
         flows.money.transferred = each * people;
         flows.money.shortfall = promised - each * people;
+    }
+
+    /// Pay from cash, and what it lacks from the deposit.
+    pub(crate) fn spend(agent: &mut Agent, amount: u64, flows: &mut Flows) {
+        let lacking = amount.saturating_sub(agent.cash);
+        assert!(lacking <= agent.deposit, "a payment beyond someone's money");
+        agent.deposit -= lacking;
+        agent.cash += lacking;
+        agent.cash -= amount;
+        flows.money.withdrawn += lacking;
     }
 
     /// Money for one unit that would leave the agent indifferent at these holdings, as a fraction.

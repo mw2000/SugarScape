@@ -34,6 +34,8 @@ pub struct Metrics {
     pub vault: u64,
     /// The bank's uncovered losses.
     pub deficit: u64,
+    /// Money people keep at the bank.
+    pub deposits: u64,
     /// Workers as a fraction of the population at the start of the tick.
     pub employment_rate: f64,
     /// Money paid per worker. Zero when nobody worked.
@@ -97,6 +99,7 @@ impl Metrics {
             vault: simulation.bank().vault,
             deficit: simulation.bank().deficit,
             income_tax_rate: brackets.map_or(0.0, |&[_, rate]| f64::from(rate) / 1e4),
+            deposits: simulation.agents().iter().map(|agent| agent.deposit).sum(),
             ..Self::measure(simulation.tick(), simulation.agents(), available, flows)
         };
         let goods = 1 + usize::from(config.spice.is_some());
@@ -169,6 +172,7 @@ impl Metrics {
             debt: 0,
             vault: 0,
             deficit: 0,
+            deposits: 0,
             employment_rate: f64::from(flows.employed) / before,
             mean_wage: approximate(flows.money.wages.into()) / f64::from(flows.employed.max(1)),
             death_rate: deaths / before,

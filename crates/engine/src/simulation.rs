@@ -26,6 +26,7 @@ struct Ledger {
     treasury: u64,
     bank: Bank,
     debt: u64,
+    deposits: u64,
 }
 
 /// One independent economy.
@@ -111,6 +112,7 @@ impl Simulation {
                 lifespan,
                 wealth: [config.wealth.into(), config.spice.map_or(0, |_| config.wealth.into())],
                 cash: config.cash.into(),
+                deposit: 0,
                 income: 0,
                 origin: None,
             }
@@ -482,6 +484,9 @@ impl Simulation {
             if !survives {
                 sites[agent.position as usize] = VACANT;
                 flows.deaths += 1;
+                // The bank pays the deposits of the dead into their estates.
+                flows.money.withdrawn += agent.deposit;
+                agent.cash += std::mem::take(&mut agent.deposit);
                 if config.inheritance {
                     estates.push(Estate::of(agent));
                 } else {
@@ -572,8 +577,13 @@ impl Simulation {
             ),
             (
                 "cash",
-                opening.cash[0] + money.transferred + earned + money.refunded,
-                closing.cash[0] + receipts + money.lost + money.takings + money.staked,
+                opening.cash[0] + money.transferred + earned + money.refunded + money.withdrawn,
+                closing.cash[0]
+                    + receipts
+                    + money.lost
+                    + money.takings
+                    + money.staked
+                    + money.deposited,
             ),
             (
                 "the treasury",
@@ -593,7 +603,12 @@ impl Simulation {
             (
                 "the vault",
                 opening.bank.vault + money.interest,
-                closing.bank.vault + money.distributed + money.covered,
+                closing.bank.vault + money.distributed + money.covered + money.deposit_interest,
+            ),
+            (
+                "deposits",
+                opening.deposits + money.deposited + money.deposit_interest,
+                closing.deposits + money.withdrawn,
             ),
             (
                 "the bank's deficit",
@@ -620,6 +635,7 @@ impl Simulation {
             ledger.hands[0] += agent.wealth[0];
             ledger.hands[1] += agent.wealth[1];
             ledger.cash[0] += agent.cash;
+            ledger.deposits += agent.deposit;
         }
         for (number, firm) in self.firms.iter().enumerate() {
             ledger.stocks[number % self.config.goods()] += firm.stock;

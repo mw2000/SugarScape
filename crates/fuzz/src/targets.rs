@@ -43,12 +43,12 @@ impl Targets {
     /// Larger valid worlds are refused by the fuzzer, not the engine, to keep cases fast.
     const CELLS_MAX: u64 = 1 << 12;
     /// Size of an agent in a snapshot.
-    const AGENT_BYTES: usize = 76;
+    const AGENT_BYTES: usize = 84;
     /// Size of everything before the land.
-    const HEADER_BYTES: usize = 336;
+    const HEADER_BYTES: usize = 344;
     /// Size of a firm in a snapshot.
     const FIRM_BYTES: usize = 48;
-    const CORPUS: [&str; 13] = [
+    const CORPUS: [&str; 14] = [
         include_str!("../../../experiments/inequality.toml"),
         include_str!("../../../experiments/geography.toml"),
         include_str!("../../../experiments/drought.toml"),
@@ -62,6 +62,7 @@ impl Targets {
         include_str!("../../../experiments/governance.toml"),
         include_str!("../../../experiments/competition.toml"),
         include_str!("../../../experiments/reform.toml"),
+        include_str!("../../../experiments/saving.toml"),
     ];
 
     /// Attack each target once.
@@ -200,10 +201,12 @@ impl Targets {
                 &mut credit.leverage,
                 &mut credit.interest,
                 &mut credit.collateral,
+                &mut credit.saving,
+                &mut credit.deposit_rate,
                 &mut vote.step,
             ];
-            let choice = random.below(45) as usize;
-            *fields.into_iter().nth(choice).expect("forty-five fields") = value;
+            let choice = random.below(47) as usize;
+            *fields.into_iter().nth(choice).expect("forty-seven fields") = value;
             let [low_rate, high_from, high_rate] = brackets;
             government.income_tax = vec![[0, low_rate], [high_from, high_rate]];
             government.vote = (random.below(4) == 0).then_some(vote);
@@ -283,8 +286,8 @@ impl Targets {
                 }
                 // Copy one setting over another, or move the treasury.
                 4 if random.below(2) == 0 => {
-                    let from = random.below(82) as usize * 4;
-                    let to = random.below(82) as usize * 4;
+                    let from = random.below(86) as usize * 4;
+                    let to = random.below(86) as usize * 4;
                     if from.max(to) + 4 <= bytes.len() {
                         bytes.copy_within(from..from + 4, to);
                     }
@@ -350,13 +353,15 @@ impl Targets {
             + config.credit.map_or(0, |credit| u128::from(credit.reserve));
         let owed =
             firms.iter().map(|firm| u128::from(firm.debt)).sum::<u128>() + u128::from(bank.deficit);
-        let held: u128 = agents.iter().map(|agent| u128::from(agent.cash)).sum::<u128>()
+        let held: u128 = agents.iter().map(|agent| u128::from(agent.money())).sum::<u128>()
             + firms.iter().map(|firm| u128::from(firm.cash)).sum::<u128>()
             + u128::from(simulation.treasury())
             + u128::from(bank.vault);
         assert!(held <= money + founded + owed, "money came from nowhere");
         assert!(bank.vault == 0 || bank.deficit == 0, "a failed bank has money");
         assert!(config.credit.is_some() || owed == 0, "debt without a bank");
+        let saves = config.credit.is_some_and(|credit| credit.saving > 0);
+        assert!(saves || agents.iter().all(|agent| agent.deposit == 0), "a deposit nobody made");
         let industry = config.industry.unwrap_or_default();
         assert!(config.industry.is_none() || firms.len() >= industry.firms as usize, "lost firms");
         let line = config.credit.map_or(0, |c| u128::from(c.reserve) * u128::from(c.leverage));
@@ -383,7 +388,7 @@ impl Targets {
     }
 
     fn experiment(case: &mut Case, random: &mut Random) {
-        let mut text = Self::CORPUS[random.below(13) as usize].as_bytes().to_vec();
+        let mut text = Self::CORPUS[random.below(14) as usize].as_bytes().to_vec();
         for _ in 0..random.within(1, 4) {
             let length = u32::try_from(text.len()).expect("small files");
             let (a, b) = (random.below(length) as usize, random.below(length) as usize);

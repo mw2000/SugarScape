@@ -130,6 +130,7 @@ impl PyEconomy {
         self.column(&table, "sugar", |agent| agent.wealth[0])?;
         self.column(&table, "spice", |agent| agent.wealth[1])?;
         self.column(&table, "cash", |agent| agent.cash)?;
+        self.column(&table, "deposit", |agent| agent.deposit)?;
         self.column(&table, "income", |agent| agent.income)?;
         self.column(&table, "first_parent", |agent| parent(agent, 0))?;
         self.column(&table, "second_parent", |agent| parent(agent, 1))?;

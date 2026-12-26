@@ -20,7 +20,7 @@ enum Column {
 }
 
 /// Every column of the file, in order.
-const COLUMNS: [(&str, Column); 96] = [
+const COLUMNS: [(&str, Column); 101] = [
     ("tick", Column::Count(|row| row.tick.into())),
     ("population", Column::Count(|row| row.population.into())),
     ("descendants", Column::Count(|row| row.descendants.into())),
@@ -84,12 +84,17 @@ const COLUMNS: [(&str, Column); 96] = [
     ("defaulted", Column::Count(|row| row.flows.money.defaulted)),
     ("staked", Column::Count(|row| row.flows.money.staked)),
     ("refunded", Column::Count(|row| row.flows.money.refunded)),
+    ("deposited", Column::Count(|row| row.flows.money.deposited)),
+    ("withdrawn", Column::Count(|row| row.flows.money.withdrawn)),
+    ("deposit_interest", Column::Count(|row| row.flows.money.deposit_interest)),
+    ("unpaid", Column::Count(|row| row.flows.money.unpaid)),
     ("firms", Column::Count(|row| row.firms.into())),
     ("tills", Column::Count(|row| row.tills)),
     ("capital", Column::Count(|row| row.capital)),
     ("debt", Column::Count(|row| row.debt)),
     ("vault", Column::Count(|row| row.vault)),
     ("deficit", Column::Count(|row| row.deficit)),
+    ("deposits", Column::Count(|row| row.deposits)),
     ("employed", Column::Count(|row| row.flows.employed.into())),
     ("bankruptcies", Column::Count(|row| row.flows.bankruptcies.into())),
     ("founded", Column::Count(|row| row.flows.founded.into())),
@@ -169,6 +174,9 @@ impl Metrics {
             | "founded" | "closed" => config.industry.is_some(),
             "debt" | "vault" | "deficit" | "interest" | "distributed" | "lent" | "repaid"
             | "covered" | "defaulted" => config.credit.is_some(),
+            "deposits" | "deposited" | "withdrawn" | "deposit_interest" | "unpaid" => {
+                config.credit.is_some_and(|credit| credit.saving > 0)
+            }
             _ => true,
         }
     }

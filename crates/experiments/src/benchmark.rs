@@ -20,6 +20,9 @@ pub(crate) enum Workload {
     Renewing,
     /// Spice, barter, births, inheritance, money, government, firms, and a bank.
     Full,
+    /// `Full`, with half of everyone's money on deposit at the rate the bank charges firms. Not
+    /// part of the suite.
+    Saving,
 }
 
 impl Workload {
@@ -31,6 +34,7 @@ impl Workload {
             Self::Starving => "starving",
             Self::Renewing => "renewing",
             Self::Full => "full",
+            Self::Saving => "saving",
         }
     }
 
@@ -45,7 +49,7 @@ impl Workload {
                 config.fertility = Some([12, 50]);
                 config.inheritance = true;
             }
-            Self::Full => {
+            Self::Full | Self::Saving => {
                 config.spice = Some(config.metabolism);
                 config.trade = 16;
                 config.lifespan = [60, 100];
@@ -62,7 +66,13 @@ impl Workload {
                     firms: (agents / 50).clamp(1, Config::FIRMS_MAX),
                     ..Industry::default()
                 });
-                config.credit = Some(Credit::default());
+                let credit = Credit::default();
+                config.credit = Some(match self {
+                    Self::Saving => {
+                        Credit { saving: 5_000, deposit_rate: credit.interest, ..credit }
+                    }
+                    _ => credit,
+                });
             }
         }
         config
@@ -73,7 +83,8 @@ impl FromStr for Workload {
     type Err = Error;
 
     fn from_str(name: &str) -> Result<Self, Error> {
-        let found = Self::ALL.into_iter().find(|workload| workload.name() == name);
+        let mut known = Self::ALL.into_iter().chain([Self::Saving]);
+        let found = known.find(|workload| workload.name() == name);
         found.ok_or_else(|| format!("unknown workload {name}").into())
     }
 }

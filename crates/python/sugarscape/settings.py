@@ -80,18 +80,22 @@ class Industry(TypedDict, total=False):
 
 
 class Credit(TypedDict, total=False):
-    """A bank that lends to firms by creating money. Needs an industry.
+    """A bank that lends to firms by creating money and keeps deposits. Needs an industry.
 
     - `reserve`: the bank's own money at the start.
     - `leverage`: most loans per unit of its own money.
     - `interest`: charged on debt per tick, in basis points.
     - `collateral`: share of the value of its capital that a firm can owe.
+    - `saving`: share of their money that people keep on deposit. Zero means nobody deposits.
+    - `deposit_rate`: paid on deposits per tick, in basis points, out of the bank's own money.
     """
 
     reserve: int
     leverage: int
     interest: int
     collateral: int
+    saving: int
+    deposit_rate: int
 
 
 class World(TypedDict, total=False):

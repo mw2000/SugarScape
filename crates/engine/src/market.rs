@@ -268,12 +268,13 @@ impl Simulation {
     /// Most money an agent parts with for one more unit.
     ///
     /// Money enters welfare like a good with metabolism `thrift`, so this is the buyer's side of
-    /// barter: the rate of substitution after the purchase still covers the price.
+    /// barter: the rate of substitution after the purchase still covers the price. Deposits count
+    /// as money, but only cash pays.
     fn outlay(agent: &Agent, good: usize, thrift: u32) -> u64 {
         let need = u128::from(agent.metabolism[good]);
         let after = u128::from(agent.wealth[good]) + 1;
-        let most = need * u128::from(agent.cash) / (u128::from(thrift) * after + need);
-        u64::try_from(most).expect("less than the agent's cash")
+        let most = need * u128::from(agent.money()) / (u128::from(thrift) * after + need);
+        u64::try_from(most).expect("less than the agent's money").min(agent.cash)
     }
 
     /// Least money an agent takes for one unit, unless it needs all it has.
@@ -281,11 +282,11 @@ impl Simulation {
         let need = u128::from(agent.metabolism[good]);
         let kept = u128::from(agent.wealth[good]) - 1;
         let margin = (u128::from(thrift) * kept).checked_sub(need)?;
-        // Without cash, the rate after the sale rises with the price at most as fast as the price.
-        if agent.cash == 0 {
+        // Without money, the rate after the sale rises with the price at most as fast as the price.
+        if agent.money() == 0 {
             return Some(1);
         }
-        let least = (margin > 0).then(|| (need * u128::from(agent.cash)).div_ceil(margin))?;
+        let least = (margin > 0).then(|| (need * u128::from(agent.money())).div_ceil(margin))?;
         Some(u64::try_from(least).expect("a stock of money times a metabolism"))
     }
 

@@ -15,11 +15,22 @@ pub struct Credit {
     pub interest: u32,
     /// Share of the market value of its capital that a firm can owe.
     pub collateral: u32,
+    /// Share of their money that people keep on deposit. Zero means nobody deposits.
+    pub saving: u32,
+    /// Paid on deposits per tick, out of the bank's own money.
+    pub deposit_rate: u32,
 }
 
 impl Default for Credit {
     fn default() -> Self {
-        Self { reserve: 100_000, leverage: 4, interest: 50, collateral: 5_000 }
+        Self {
+            reserve: 100_000,
+            leverage: 4,
+            interest: 50,
+            collateral: 5_000,
+            saving: 0,
+            deposit_rate: 0,
+        }
     }
 }
 
@@ -82,10 +93,19 @@ impl Agent {
             self.income += amount;
         }
     }
+
+    /// Withdraw what cash lacks for a payment, as far as the deposit reaches.
+    pub(crate) fn raise(&mut self, amount: u64, money: &mut Money) {
+        let withdrawn = amount.saturating_sub(self.cash).min(self.deposit);
+        self.deposit -= withdrawn;
+        self.cash += withdrawn;
+        money.withdrawn += withdrawn;
+    }
 }
 
 impl Simulation {
-    /// Firms pay interest, then debt, then their owners. The bank pays the public.
+    /// Firms pay interest, then debt, then their owners. The bank pays interest on deposits, then
+    /// the public, and savers bring their deposits to their share of their money.
     ///
     /// A firm that cannot pay interest is bankrupt: the bank takes its money and writes the rest
     /// of the debt off, and the firm goes on without either under an owner chosen by lot. Owners
@@ -128,6 +148,9 @@ impl Simulation {
             }
             self.close(number, industry, flows);
         }
+        if let Some(credit) = self.config.credit.filter(|credit| credit.saving > 0) {
+            self.remunerate(credit, &mut flows.money);
+        }
         let reserve = self.config.credit.map_or(0, |credit| credit.reserve);
         let people = self.agents.len() as u64;
         // What does not divide stays in the vault.
@@ -137,6 +160,44 @@ impl Simulation {
         }
         self.bank.vault -= each * people;
         flows.money.distributed = each * people;
+        if let Some(credit) = self.config.credit.filter(|credit| credit.saving > 0) {
+            let money = &mut flows.money;
+            for agent in &mut self.agents {
+                let target = Government::share(agent.money(), credit.saving);
+                let (more, less) = (
+                    target.saturating_sub(agent.deposit),
+                    agent.deposit - target.min(agent.deposit),
+                );
+                agent.deposit = target;
+                agent.cash = agent.cash + less - more;
+                money.deposited += more;
+                money.withdrawn += less;
+            }
+        }
+    }
+
+    /// Pay interest on every deposit from what the vault holds above the reserve. If that falls
+    /// short, everyone gets the same share of what is due, rounded down, and the rest is unpaid.
+    fn remunerate(&mut self, credit: Credit, money: &mut Money) {
+        let is_assessed = self.config.government.is_some();
+        let due = |agent: &Agent| Government::share(agent.deposit, credit.deposit_rate);
+        let owed: u64 = self.agents.iter().map(due).sum();
+        let vault = self.bank.vault.saturating_sub(credit.reserve.into());
+        for agent in &mut self.agents {
+            let paid = if owed <= vault {
+                due(agent)
+            } else {
+                let part = u128::from(due(agent)) * u128::from(vault) / u128::from(owed);
+                u64::try_from(part).expect("a part of the vault")
+            };
+            agent.deposit += paid;
+            if is_assessed {
+                agent.income += paid;
+            }
+            money.deposit_interest += paid;
+        }
+        self.bank.vault -= money.deposit_interest;
+        money.unpaid = owed - money.deposit_interest;
     }
 
     /// Close a firm whose owner has lost patience. Cash goes to the bank as far as the firm is in

@@ -544,6 +544,45 @@ speaks against a rate of 100%. The bank fails here too, in every arm. This
 study shows what a given institution chooses, and not that people would build
 it: nobody in the model can found or refuse a government.
 
+## Saving: `saving.toml`
+
+**Question.** Did the credit study depend on nobody being able to save at the bank?
+
+**Expectation.** No. Interest on deposits moves the bank's earnings from everyone to savers, and
+those earnings are small.
+
+**Design.** The *bank* arm of the credit study is the control, *public*. In the other arms people
+keep half, 90%, or 99% of their money on deposit, as in ADR 16, and the bank promises them the
+0.5% a tick it charges firms. That is more than it ever earns, so savers share all its earnings in
+proportion to their deposits. *All, unpaid* keeps 99% without interest. The last pair repeats the
+control and *all* with founders of mixed ages who have children until they die. At tick 500:
+
+| Outcome | Public | Half | Most | All | All, unpaid |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| population | 1,962 | -12.4 ± 24.8 | -6.1 ± 28.6 | -179.5 ± 37.0 | -192.6 ± 45.4 |
+| output | 4,686 | -28 ± 38 | -36 ± 42 | -335 ± 59 | -341 ± 69 |
+| employed | 16.7% | +0.1 ± 0.4 | -0.4 ± 0.4 | -1.7 ± 0.5 | -1.7 ± 0.5 |
+| median goods | 29.3 | -0.2 ± 0.4 | -0.1 ± 0.4 | +3.3 ± 0.6 | +3.3 ± 0.5 |
+| mean welfare | 25.3 | -0.2 ± 0.7 | +0.2 ± 0.7 | +9.2 ± 1.0 | +9.8 ± 1.2 |
+| Gini of goods | 0.552 | -0.003 ± 0.008 | +0.004 ± 0.008 | +0.049 ± 0.009 | +0.051 ± 0.009 |
+
+**Result.** Up to 90% saved, nothing changes clearly but the cash people carry. Interest makes no
+difference either: over the 500 ticks the bank earns 290,000 in a world where firms pay 82 million
+in wages, 0.35% as much. Comparing *all* with *all, unpaid*, no outcome moves beyond its margin. So
+the credit study does not depend on the absence of deposits.
+
+Saving 99% does matter, through cash alone. Bids are limited to cash, so prices fall: over the run
+firms take 27 million instead of 121 for 12% fewer units, and pay 20 million in wages instead of
+82. The sign of the effect on population depends on the founders. With newborn founders 180
+fewer people live at tick 500, but 75 more (± 8, on 280) at tick 50, when 5.3 points fewer have a
+job and people harvest 86 more units of sugar; why fewer jobs then keep more people alive was not
+traced. With founders of mixed ages 31 more live at tick 500 (± 24, on 2,134). In both, survivors
+are richer and better off. No world died out in any arm; the smallest had 1,623 people at the end.
+
+**How far to trust it.** Saving here is a fixed share, the same for everyone, so this shows what
+the rules of the bank do and not how people save. A rate that responds to the bank's earnings, or
+savers who respond to the rate, may differ.
+
 ## A learned forager: `crates/python/examples/forage.py`
 
 **Question.** Can reinforcement learning match the built-in rule for moving?

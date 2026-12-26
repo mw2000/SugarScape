@@ -1,0 +1,46 @@
+# Does it matter for the credit study that nobody could save at the bank? People keep a share of
+# their money on deposit, and the bank pays them the rate it charges firms, out of what it earns.
+# Only cash pays at the market. The last two arms repeat the control and the highest share with
+# founders of mixed ages, who have children until they die. Settings were chosen on seeds 101 to 106.
+version = 1
+name = "saving"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+industry = { cash = 5000, firms = 20 }
+credit = { reserve = 1000000 }
+
+[[arms]]
+name = "public"
+
+[[arms]]
+name = "half"
+world = { credit = { reserve = 1000000, saving = 5000, deposit_rate = 50 } }
+
+[[arms]]
+name = "most"
+world = { credit = { reserve = 1000000, saving = 9000, deposit_rate = 50 } }
+
+[[arms]]
+name = "all"
+world = { credit = { reserve = 1000000, saving = 9900, deposit_rate = 50 } }
+
+[[arms]]
+name = "all-unpaid"
+world = { credit = { reserve = 1000000, saving = 9900 } }
+
+[[arms]]
+name = "public-mixed"
+world = { mixed_ages = true, fertility = [12, 100] }
+
+[[arms]]
+name = "all-mixed"
+world = { mixed_ages = true, fertility = [12, 100], credit = { reserve = 1000000, saving = 9900, deposit_rate = 50 } }
