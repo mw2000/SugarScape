@@ -14,7 +14,8 @@ const CAPACITY: [u8; CELLS] = {
     let mut capacity = [0; CELLS];
     let (mut read, mut written) = (0, 0);
     while read < text.len() {
-        if text[read] != b'\n' {
+        // A checkout on Windows may end lines with a carriage return.
+        if text[read] != b'\n' && text[read] != b'\r' {
             assert!(text[read] >= b'0' && text[read] <= b'4', "capacities are 0 to 4");
             capacity[written] = text[read] - b'0';
             written += 1;
