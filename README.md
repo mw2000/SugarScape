@@ -150,4 +150,5 @@ in `NumPy`.
 - [`ROADMAP.md`](ROADMAP.md): what comes next, and what limits today's results.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): checks and conventions.
 - [`research/literature.md`](research/literature.md): sources and comparisons.
+- [`research/counterfactual.md`](research/counterfactual.md): parallel simulation, cloning, and why branches copy whole worlds.
 - [`CITATION.cff`](CITATION.cff): how to cite. Name the commit you ran, since rules change between versions.
