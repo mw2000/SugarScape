@@ -33,5 +33,5 @@ These are the first work of gate 9, because every study inherits them:
 - A limit sets how many firms open per tick. Raising it from one to 16 per good changes sizes and no sign.
 - Free industries stay tiny until they take off, at a time that depends on demography. Comparing them at one tick mostly measures that time.
 - Founders are of age zero unless an experiment sets `mixed_ages`, so generations rise and die in waves for hundreds of ticks. The results on inheritance, taxes, firms, and votes hold without that, except for the size of the gain from better technology. The world of the money studies mostly dies out when its founders are of mixed ages.
-- The studies of firms with mixed ages, other sums of money, and more entry break ties between equal cells by index, which gives movement a direction. Random ties are now the default, changed the studies with one good, and left the main conclusions of nine others.
+- Ties between equal cells used to fall to the lower index, which gave movement a direction. Random ties are now the default. They changed the studies of inequality and geography and left the main conclusions of the others, whose files keep the old rule.
 - The dead leave every distribution.

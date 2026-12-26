@@ -22,18 +22,20 @@ within 50 ticks (30 worlds, seeds 101 to 130). Now a draw decides, for each pers
 seemed to lower the Gini coefficient by 0.019, and clustering the land to raise it by 0.11. The first is a
 rise of 0.034, and of the second 0.009 remains. The three studies that follow have been run again with the draw.
 
-We ran nine later studies under both rules: trade, inheritance, basic income, funding, credit, automation,
-competition, governance, and `ages-tax.toml`. They keep the old rule in their files, so their tables can
+We ran the later studies under both rules, over the same 30 seeds. They keep the old rule in their files, so their tables can
 still be reproduced. Their main conclusions hold, with these differences under the draw:
 
 - Inheritance adds 432 ± 56 survivors instead of 382 ± 12.
 - Funding: the wealth tax no longer lowers the Gini of cash (+0.002 ± 0.009 instead of -0.011 ± 0.010), and
   the sales tax no longer costs survivors (-8 ± 19 instead of -25 ± 16).
-- With free firms, the median person loses 51 ± 7 goods to machines at tick 300 instead of 30 ± 8.
+- Free industries grow sooner. In `competition.toml` the median person loses 51 ± 7 goods to machines at
+  tick 300 instead of 30 ± 8. In `ages-competition.toml` 20 of 30 worlds with newborn founders and 17 with mixed ages
+  take off by tick 500 instead of 11 and 13, and such firms then add 26 ± 15 and 18 ± 13 to the median.
+- No world of `scales.toml` dies out.
 
 The reform study has the same design as the [notebook on reform](../notebooks/5_reform.ipynb), which uses the draw:
-there abolishing the tax makes cash more equal, but no longer clearly goods (-0.003 ± 0.005). `ages.toml`,
-`ages-firms.toml`, `ages-competition.toml`, `ages-governance.toml` and `scales.toml` have been run only under the old rule.
+there abolishing the tax makes cash more equal, but no longer clearly goods (-0.003 ± 0.005). The runs of 2,000 ticks and
+the checks on seeds 101 to 112 have been made only under the old rule.
 
 ## Inequality: `inequality.toml`
 
