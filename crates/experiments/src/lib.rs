@@ -17,5 +17,8 @@ mod study;
 
 mod telemetry;
 
+mod threads;
+pub use threads::Threads;
+
 /// Failures at the IO boundary, reported to a person.
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

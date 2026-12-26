@@ -1,11 +1,12 @@
 use std::fs;
+use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use sugarscape_engine::{Config, Credit, Government, Industry, Market, Simulation};
 
-use crate::Error;
 use crate::telemetry::Telemetry;
+use crate::{Error, Threads};
 
 /// Times one population in this process, so that peak memory belongs to it alone.
 pub(crate) struct Benchmark {
@@ -15,6 +16,8 @@ pub(crate) struct Benchmark {
     pub(crate) phases: bool,
     /// Add spice, barter, births, inheritance, money, government, firms, and a bank to the default world.
     pub(crate) full: bool,
+    /// Threads that share the work of a tick.
+    pub(crate) threads: NonZeroUsize,
 }
 
 impl Benchmark {
@@ -62,7 +65,7 @@ impl Benchmark {
             agent_steps += u64::from(active);
             steps += f64::from(active);
             let started = Instant::now();
-            simulation.step(0)?;
+            simulation.act(0, &[], &Threads(self.threads))?;
             latencies.push(started.elapsed());
         }
         let cpu = cpu.zip(Self::cpu_seconds()).map(|(before, after)| after - before);
@@ -79,13 +82,15 @@ impl Benchmark {
         let started = Instant::now();
         let restored = Simulation::restore(&snapshot)?;
         let restoring = started.elapsed();
-        assert_eq!(restored.fingerprint(), simulation.fingerprint());
+        let fingerprint = simulation.fingerprint();
+        assert_eq!(restored.fingerprint(), fingerprint);
 
         Ok(json!({
             "agents": self.agents,
             "survivors": simulation.agents().len(),
             "cells": side * side,
             "ticks": self.ticks,
+            "threads": self.threads,
             "agent_steps": agent_steps,
             "agent_steps_per_second": steps / stepping,
             "ticks_per_second": f64::from(self.ticks) / stepping,
@@ -97,14 +102,19 @@ impl Benchmark {
             "cpu_per_wall": cpu.map(|cpu| cpu / stepping),
             "peak_rss_bytes": Self::peak_bytes(),
             "phase_ms": phases,
+            // Equal for any number of threads.
+            "fingerprint": fingerprint,
         }))
     }
 
-    /// Time this thread has run, where Linux reports it.
+    /// Processor time of all threads, past and present, where Linux reports it.
     fn cpu_seconds() -> Option<f64> {
-        let text = fs::read_to_string("/proc/thread-self/schedstat").ok()?;
-        let nanoseconds = text.split_whitespace().next()?.parse().ok()?;
-        Some(Duration::from_nanos(nanoseconds).as_secs_f64())
+        let text = fs::read_to_string("/proc/self/stat").ok()?;
+        // The name in parentheses can contain spaces. User and system time are fields 14 and 15.
+        let fields: Vec<&str> = text.rsplit_once(')')?.1.split_whitespace().collect();
+        let ticks = fields.get(11)?.parse::<f64>().ok()? + fields.get(12)?.parse::<f64>().ok()?;
+        // Linux reports hundredths of a second to programs, so runs shorter than that read zero.
+        Some(ticks / 100.0)
     }
 
     /// Peak resident memory, where Linux reports it.

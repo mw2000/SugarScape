@@ -451,5 +451,16 @@ impl Scenarios {
         for phase in ["step", "renew", "propose", "claim", "settle", "audit"] {
             assert!(timed["phase_ms"][phase].is_f64(), "{phase}");
         }
+
+        // Enough agents that every kind of shared work is cut into parts.
+        let histories = ["1", "3"].map(|threads| {
+            let args = ["benchmark", "--full", "--agents", "20000", "--ticks", "8"];
+            let timed = program.succeed(&[&args[..], &["--threads", threads]].concat()).stdout;
+            let timed: Value = serde_json::from_str(&timed).expect("JSON");
+            assert_eq!(timed["threads"].to_string(), threads);
+            assert!(timed["fingerprint"].is_string());
+            [timed["fingerprint"].clone(), timed["agent_steps"].clone()]
+        });
+        assert_eq!(histories[0], histories[1], "threads changed a history");
     }
 }

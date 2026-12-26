@@ -1,4 +1,5 @@
 use std::io::Write as _;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -18,7 +19,7 @@ const USAGE: &str = "usage:
   sugarscape compare CONTROL_ARM_DIR TREATED_ARM_DIR        paired differences
   sugarscape replay ARM_DIR                                 rerun and verify fingerprints
   sugarscape inspect FILE.snapshot                          describe a saved state
-  sugarscape benchmark --agents N [--ticks N] [--phases] [--full]
+  sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases] [--full]
                                                             time the engine, or every mechanism
 
 Traces go to stderr as JSON lines; RUST_LOG selects them (default info).";
@@ -124,7 +125,13 @@ impl Runner {
     }
 
     fn benchmark(mut options: &[&str]) -> Result<String, Error> {
-        let mut benchmark = Benchmark { agents: 0, ticks: 100, phases: false, full: false };
+        let mut benchmark = Benchmark {
+            agents: 0,
+            ticks: 100,
+            phases: false,
+            full: false,
+            threads: NonZeroUsize::MIN,
+        };
         while let [option, rest @ ..] = options {
             options = match (*option, rest) {
                 ("--phases", _) => {
@@ -137,6 +144,10 @@ impl Runner {
                 }
                 ("--agents", [value, rest @ ..]) => {
                     benchmark.agents = value.parse()?;
+                    rest
+                }
+                ("--threads", [value, rest @ ..]) => {
+                    benchmark.threads = value.parse()?;
                     rest
                 }
                 ("--ticks", [value, rest @ ..]) => {
