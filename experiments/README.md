@@ -265,7 +265,49 @@ help: in a pilot with 1,800 instead of 400, five of six died out. The studies of
 automation, competition and governance all start from newborn founders with children until 50, so they
 describe societies that got through a bottleneck which a more ordinary population would not have survived. By
 tick 250 ages are spread evenly, so `reform.toml`, which changes the tax only then, does not
-depend on the start in that way. The studies of firms have not been repeated with mixed ages.
+depend on the start in that way.
+
+## Firms and starting ages: `ages-firms.toml`, `ages-competition.toml`, `ages-governance.toml`
+
+**Question.** Do the findings about banks, machines, who may open a firm, and votes, all below, depend on
+founders who are all newborn?
+
+**Expectation.** The early effects do, and those at tick 500 do not.
+
+**Design.** The credit, automation, competition and governance studies again, each arm once with newborn and once
+with mixed founders, and with children until 100 as above. No society dies out. Differences at tick
+500 unless noted, over 30 seeds:
+
+| Effect | Outcome | Newborn | Mixed |
+| --- | --- | ---: | ---: |
+| bank, tick 50 | output | +463 ± 12 | +404 ± 19 |
+| bank | output | -118 ± 39 | -147 ± 39 |
+| dear credit | output | -1,407 ± 27 | -1,391 ± 43 |
+| machines | output | +4,061 ± 44 | +4,127 ± 37 |
+| machines | median goods | +14.3 ± 1.3 | +13.4 ± 1.4 |
+| machines | Gini of goods | +0.127 ± 0.010 | +0.134 ± 0.011 |
+| productive firms | median goods | +137 ± 5 | +88 ± 4 |
+| entry | median goods | +358 ± 10 | +339 ± 13 |
+| entry and own prices | median goods | +14 ± 15 | +7 ± 8 |
+| vote per person | median goods | +5.2 ± 1.3 | +5.8 ± 0.9 |
+| vote per person | Gini of goods | -0.109 ± 0.006 | -0.116 ± 0.006 |
+
+**Result.** Starting ages change no sign, and every vote, per person or per coin, still ends at a tax of 100%. They change one size, that of better technology. Part of that is
+coarse money: more people die without heirs early on, their money is lost, and prices reach nine
+coins sooner. With 16 and 64 times the money, on seeds 101 to 112, the median differs by -24 ± 13 and
+-29 ± 14 instead of -53 ± 11. We have not traced the rest.
+
+**What does matter is how long people have children.** With children until 100, free firms that set their
+own prices leave the median where it is at tick 500, for both kinds of founders. With children until 50 they
+raise it nearly eightfold. The end is the same and only the time differs. Such an industry stays tiny until it
+takes off, here counted as the first tick after 60 at which 30% of people have a job. With children until 50
+all 30 worlds get there between ticks 212 and 298. With children until 100, 11 of 30 do by tick 500, or
+13 with mixed ages. Over 2,000 ticks on seeds 101 to 112, 35 of 36 worlds take off, and the median
+world of each kind then has about 2,300 firms and 93% of people in jobs. Children until 50 cause a
+shrunken population around tick 100, 110 people instead of 411, with more than three times the cash
+each. That may be why more people can afford to found a firm there, but we have not tested it.
+
+A comparison of free industries at one tick therefore mostly measures which took off first.
 
 ## Credit: `credit.toml`
 
@@ -382,15 +424,14 @@ The wave of bankruptcies after the machines arrive returns in every world where
 firms do not set prices. With pricing it is gone but for 4 cases in one world. Why
 has not been traced.
 
-**How far to trust it.** The sizes at tick 500 are not reliable. The machines make
-goods so plentiful that prices reach the smallest unit of money, in the median
-world with free firms below ten units at tick 393, and in the *entry* arm at tick
-342, where the rule of asking a tenth less stalls at nine. From then on goods pile
-up unsold. The direction does not depend on this. Changing one setting of the *fixed* and
-*free* arms at a time, on seeds 101 to 112, with 2.6 times
-the money, the median at tick 400 was 139 without and 270 ± 54 with machines at a
-price of 21. With machines a quarter as strong, prices stay above ten, and the
-median at 500 rises by 18% (40 ± 22) with free firms and by 3% with fixed ones.
+**How far to trust it.** The machines make goods so plentiful that prices reach the
+smallest unit of money, in the median world with free firms below ten units at tick
+393, and in the *entry* arm at tick 342, where the rule of asking a tenth less stalls at
+nine. The study below shows that the results of *fixed* and *free* survive finer money;
+*entry* without own prices was not repeated. The strength of the machines does matter:
+on seeds 101 to 112, with machines a quarter as strong, the median at 500 rises by 18%
+(40 ± 22) with free firms and by 3% with fixed ones. So does demography, because it sets
+when free industries take off, as the study of firms and starting ages above shows.
 
 In the same seeds the order, a loss at tick 300 and a gain at 500, also held with
 horizons of 25 and 100 ticks, price steps of 2% and 10%, and founding cash of 50,000.
@@ -400,7 +441,46 @@ exist without machines, there is no loss at 300, and the gain at 500 is smaller,
 
 Firms rarely close, 15 per world and 12 of them in the first 100 ticks. After tick
 250 a firm opens for each good in almost every tick, which is the most the rules
-allow, so the speed of all this is set by that limit.
+allow here, so the speed of all this is set by that limit. The next study lifts it.
+
+## Money and entry: `scales.toml`
+
+**Question.** Do these findings depend on how finely money is counted, or on how many
+firms may open at once?
+
+**Expectation.** Coarse money distorts the arms in which prices fall far. A higher limit
+speeds up what happens anyway.
+
+**Design.** The *fixed* and *free* arms, with and without machines, with every sum of money
+multiplied by an eighth, 1, 8 and 64. Nothing but rounding differs. Two more
+pairs of *free* arms, at 64, let 4 and 16 firms per good open in a tick instead of one.
+Median goods per person, without machines and the difference they make, over 30 seeds:
+
+| Industry | Money | Entrants | Without, 300 | Machines, 300 | Without, 500 | Machines, 500 | Median price, machines, 500 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| fixed | 1/8 | | 30.2 | -2.6 ± 0.3 | 29.6 | +5.3 ± 0.7 | 11 |
+| fixed | 1 | | 30.6 | -2.7 ± 0.4 | 29.8 | +4.4 ± 0.7 | 92 |
+| fixed | 8 | | 30.3 | -2.8 ± 0.3 | 29.7 | +4.6 ± 0.6 | 741 |
+| fixed | 64 | | 30.5 | -2.5 ± 0.4 | 29.9 | +4.7 ± 0.5 | 5,799 |
+| free | 1/8 | 1 | 70.6 | -42 ± 8 | 242 | +135 ± 29 | 1 |
+| free | 1 | 1 | 58.2 | -30 ± 8 | 230 | +826 ± 42 | 1 |
+| free | 8 | 1 | 58.3 | -30 ± 8 | 231 | +780 ± 43 | 1 |
+| free | 64 | 1 | 57.0 | -29 ± 8 | 222 | +749 ± 73 | 20 |
+| free | 64 | 4 | 78.8 | -45 ± 11 | 289 | +698 ± 69 | 1 |
+| free | 64 | 16 | 83.5 | -50 ± 13 | 347 | +626 ± 77 | 1 |
+
+**Result.** From the money of the studies above upward, the intervals of each effect
+overlap, so those sizes stand. An eighth of the money cuts the gain at 500 to a sixth.
+With free firms and machines, prices fall so far that a unit costs one coin at tick 500 even with
+eight times the money.
+
+The limit on entry sets sizes and no sign. With 16 entrants instead of one, free
+industries without machines make 73% more at tick 500, the first loss from machines is larger, and the later
+gain is smaller. In that arm with machines most worlds reach 4,096 firms, the most a world can hold, so its
+size at tick 500 is set by that limit instead.
+
+One of the 30 *free* worlds at 64 dies out before machines arrive, with every limit on
+entry. It counts as zero in both arms of a pair.
 
 ## Governance: `governance.toml`
 

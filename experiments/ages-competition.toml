@@ -1,0 +1,82 @@
+# Do the findings about entry and prices depend on founders who are all newborn? As in competition.toml,
+# but people can have children up to age 100 and not 50, or societies with founders of mixed ages die
+# out. Settings were chosen on seeds 101 to 106.
+version = 1
+name = "ages-competition"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 100]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+credit = { reserve = 1000000 }
+government = { transfer = 262144 }
+industry = { cash = 5000, firms = 20 }
+
+[[arms]]
+name = "newborn-fixed"
+
+[[arms]]
+name = "newborn-pricing"
+world = { "industry.adjustment" = 500 }
+
+[[arms]]
+name = "newborn-entry"
+world = { "industry.patience" = 50 }
+
+[[arms]]
+name = "newborn-free"
+world = { "industry.adjustment" = 500, "industry.patience" = 50 }
+
+[[arms]]
+name = "newborn-fixed-machines"
+world = { "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "newborn-pricing-machines"
+world = { "industry.adjustment" = 500, "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "newborn-entry-machines"
+world = { "industry.patience" = 50, "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "newborn-free-machines"
+world = { "industry.adjustment" = 500, "industry.patience" = 50, "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "mixed-fixed"
+world = { mixed_ages = true }
+
+[[arms]]
+name = "mixed-pricing"
+world = { mixed_ages = true, "industry.adjustment" = 500 }
+
+[[arms]]
+name = "mixed-entry"
+world = { mixed_ages = true, "industry.patience" = 50 }
+
+[[arms]]
+name = "mixed-free"
+world = { mixed_ages = true, "industry.adjustment" = 500, "industry.patience" = 50 }
+
+[[arms]]
+name = "mixed-fixed-machines"
+world = { mixed_ages = true, "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "mixed-pricing-machines"
+world = { mixed_ages = true, "industry.adjustment" = 500, "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "mixed-entry-machines"
+world = { mixed_ages = true, "industry.patience" = 50, "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "mixed-free-machines"
+world = { mixed_ages = true, "industry.adjustment" = 500, "industry.patience" = 50, "industry.automation" = 200, "industry.arrival" = 250 }

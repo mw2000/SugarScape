@@ -1,0 +1,211 @@
+# Do the findings about firms and machines depend on how finely money is counted, or on how many firms may
+# open at once? As in competition.toml, but every sum of money is multiplied by the same factor, an
+# eighth to 64, so arms differ in rounding alone. The last arms let 4 or 16 firms per good open in a tick.
+# Settings were chosen on seeds 101 to 106.
+version = 1
+name = "scales"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+credit = { reserve = 1000000 }
+government = { transfer = 262144 }
+industry = { cash = 5000, firms = 20 }
+
+[[arms]]
+name = "fixed-eighth"
+[arms.world]
+cash = 12500
+"credit.reserve" = 125000
+"government.transfer" = 32768
+"industry.cash" = 625
+
+[[arms]]
+name = "fixed-eighth-machines"
+[arms.world]
+cash = 12500
+"credit.reserve" = 125000
+"government.transfer" = 32768
+"industry.cash" = 625
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "free-eighth"
+[arms.world]
+cash = 12500
+"credit.reserve" = 125000
+"government.transfer" = 32768
+"industry.cash" = 625
+"industry.adjustment" = 500
+"industry.patience" = 50
+
+[[arms]]
+name = "free-eighth-machines"
+[arms.world]
+cash = 12500
+"credit.reserve" = 125000
+"government.transfer" = 32768
+"industry.cash" = 625
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "fixed-one"
+
+[[arms]]
+name = "fixed-one-machines"
+[arms.world]
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "free-one"
+[arms.world]
+"industry.adjustment" = 500
+"industry.patience" = 50
+
+[[arms]]
+name = "free-one-machines"
+[arms.world]
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "fixed-eight"
+[arms.world]
+cash = 800000
+"credit.reserve" = 8000000
+"government.transfer" = 2097152
+"industry.cash" = 40000
+
+[[arms]]
+name = "fixed-eight-machines"
+[arms.world]
+cash = 800000
+"credit.reserve" = 8000000
+"government.transfer" = 2097152
+"industry.cash" = 40000
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "free-eight"
+[arms.world]
+cash = 800000
+"credit.reserve" = 8000000
+"government.transfer" = 2097152
+"industry.cash" = 40000
+"industry.adjustment" = 500
+"industry.patience" = 50
+
+[[arms]]
+name = "free-eight-machines"
+[arms.world]
+cash = 800000
+"credit.reserve" = 8000000
+"government.transfer" = 2097152
+"industry.cash" = 40000
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "fixed-sixtyfour"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+
+[[arms]]
+name = "fixed-sixtyfour-machines"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "free-sixtyfour"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+"industry.adjustment" = 500
+"industry.patience" = 50
+
+[[arms]]
+name = "free-sixtyfour-machines"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "free-sixtyfour-4"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.entrants" = 4
+
+[[arms]]
+name = "free-sixtyfour-4-machines"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.entrants" = 4
+"industry.automation" = 200
+"industry.arrival" = 250
+
+[[arms]]
+name = "free-sixtyfour-16"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.entrants" = 16
+
+[[arms]]
+name = "free-sixtyfour-16-machines"
+[arms.world]
+cash = 6400000
+"credit.reserve" = 64000000
+"government.transfer" = 16777216
+"industry.cash" = 320000
+"industry.adjustment" = 500
+"industry.patience" = 50
+"industry.entrants" = 16
+"industry.automation" = 200
+"industry.arrival" = 250

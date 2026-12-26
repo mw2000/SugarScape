@@ -1,0 +1,50 @@
+# Do people choose the same tax when founders are not all newborn? As in governance.toml, but people can
+# have children up to age 100 and not 50, or societies with founders of mixed ages die out. That
+# setting was chosen on seeds 101 to 106.
+version = 1
+name = "ages-governance"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 100]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+credit = { reserve = 1000000 }
+industry = { cash = 5000, firms = 20, automation = 200, arrival = 250 }
+government = { transfer = 262144 }
+
+[[arms]]
+name = "newborn-untaxed"
+
+[[arms]]
+name = "newborn-half"
+world = { "government.income_tax" = [[0, 5000]] }
+
+[[arms]]
+name = "newborn-people"
+world = { "government.vote" = { step = 500, by = "person" } }
+
+[[arms]]
+name = "newborn-money"
+world = { "government.vote" = { step = 500, by = "cash" } }
+
+[[arms]]
+name = "mixed-untaxed"
+world = { mixed_ages = true }
+
+[[arms]]
+name = "mixed-half"
+world = { mixed_ages = true, "government.income_tax" = [[0, 5000]] }
+
+[[arms]]
+name = "mixed-people"
+world = { mixed_ages = true, "government.vote" = { step = 500, by = "person" } }
+
+[[arms]]
+name = "mixed-money"
+world = { mixed_ages = true, "government.vote" = { step = 500, by = "cash" } }

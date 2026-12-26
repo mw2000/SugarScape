@@ -1,0 +1,64 @@
+# Do the findings about banks and machines depend on founders who are all newborn? As in credit.toml and
+# automation.toml, but people can have children up to age 100 and not 50, or societies with founders of
+# mixed ages die out. Settings were chosen on seeds 101 to 106.
+version = 1
+name = "ages-firms"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 100]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+industry = { cash = 5000, firms = 20 }
+
+[[arms]]
+name = "newborn-unbanked"
+
+[[arms]]
+name = "newborn-bank"
+world = { credit = { reserve = 1000000 } }
+
+[[arms]]
+name = "newborn-dear"
+world = { credit = { reserve = 1000000, interest = 1000 } }
+
+[[arms]]
+name = "newborn-rich"
+world = { "industry.cash" = 200000 }
+
+[[arms]]
+name = "newborn-productive"
+world = { credit = { reserve = 1000000 }, "industry.productivity" = 80000 }
+
+[[arms]]
+name = "newborn-machines"
+world = { credit = { reserve = 1000000 }, "industry.automation" = 200, "industry.arrival" = 250 }
+
+[[arms]]
+name = "mixed-unbanked"
+world = { mixed_ages = true }
+
+[[arms]]
+name = "mixed-bank"
+world = { mixed_ages = true, credit = { reserve = 1000000 } }
+
+[[arms]]
+name = "mixed-dear"
+world = { mixed_ages = true, credit = { reserve = 1000000, interest = 1000 } }
+
+[[arms]]
+name = "mixed-rich"
+world = { mixed_ages = true, "industry.cash" = 200000 }
+
+[[arms]]
+name = "mixed-productive"
+world = { mixed_ages = true, credit = { reserve = 1000000 }, "industry.productivity" = 80000 }
+
+[[arms]]
+name = "mixed-machines"
+world = { mixed_ages = true, credit = { reserve = 1000000 }, "industry.automation" = 200, "industry.arrival" = 250 }

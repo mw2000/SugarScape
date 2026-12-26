@@ -18,7 +18,7 @@ The next gates turn the engine into something an economist can install, trust, a
 | Gate | Passed when | State |
 | --- | --- | --- |
 | 8. Researcher experience | A clean environment installs the package from source with numpy and pandas alone; Python runs, branches, changes, and compares economies and agrees with the command line; six notebooks run in CI; wheels build for Linux, macOS, and Windows. | Built, and checked on Linux and Windows. On macOS the arm64 wheel builds, and the checks have not run for lack of a runner. Not on PyPI, and the repository has no license, which only its owner can decide. |
-| 9. Scientific foundations | Sugarscape by the book's rules, Schelling's segregation, and the Yard-Sale exchange each reproduce a quantitative result from the literature, with stated deviations; results are measured at several monetary scales and starting ages; every account and its rounding is documented. | Under way. Random exchange and Yard-Sale are reproduced and Schelling in part, see [`models/`](models/README.md). Starting ages are measured for inheritance and taxes, see [the notes](experiments/README.md). Sugarscape by the book, scales of money in the economy, and the account of rounding are open. |
+| 9. Scientific foundations | Sugarscape by the book's rules, Schelling's segregation, and the Yard-Sale exchange each reproduce a quantitative result from the literature, with stated deviations; results are measured at several monetary scales and starting ages; every account and its rounding is documented. | Under way. Random exchange and Yard-Sale are reproduced and Schelling in part, see [`models/`](models/README.md). Starting ages and scales of money are measured, see [the notes](experiments/README.md), and ADR 15 of [`ARCHITECTURE.md`](ARCHITECTURE.md) accounts for rounding. Sugarscape by the book is open. |
 | 10. Performance | One command reproduces a suite from a thousand to ten million founders on fixed and changing populations, with memory per agent; every optimization is measured against the commit before it; one workload is compared fairly with another framework. | Part exists from gate 7. |
 | 11. Experiments | Typed interventions beyond taxes and shocks can hit a running world, nested branches replay, and Latin hypercubes, Morris screening and Sobol indices recover known answers; one command validates a study's files. | Policy branches exist from gate 8. |
 | 12. Economic depth | Each mechanism has an account, an oracle, a measured cost, and one study. First candidates, since they lift known artifacts: starting ages, household saving and deposits, more goods with intermediate inputs. | Open. |
@@ -29,8 +29,9 @@ The next gates turn the engine into something an economist can install, trust, a
 
 These are the first work of gate 9, because every study inherits them:
 
-- Money is counted in whole units, so prices stall near one when goods are plentiful. The competition study reaches this.
-- At most one firm per good opens in a tick, and after the machines arrive one does in almost every tick.
-- Founders are of age zero unless an experiment sets `mixed_ages`, so generations rise and die in waves for hundreds of ticks. The inheritance and tax results hold without that, but the world of the money studies mostly dies out when its founders are of mixed ages. The studies of firms are not yet repeated.
+- Money is counted in whole units, so prices stall near one when goods are plentiful. The competition study reaches this. Its main results survive 64 times the money, and `scales.toml` shows how to check another study.
+- A limit sets how many firms open per tick. Raising it from one to 16 per good changes sizes and no sign.
+- Free industries stay tiny until they take off, at a time that depends on demography. Comparing them at one tick mostly measures that time.
+- Founders are of age zero unless an experiment sets `mixed_ages`, so generations rise and die in waves for hundreds of ticks. The results on inheritance, taxes, firms, and votes hold without that, except for the size of the gain from better technology. The world of the money studies mostly dies out when its founders are of mixed ages.
 - Ties between equal cells fall to the lower index, which gives movement a direction.
 - The dead leave every distribution.
