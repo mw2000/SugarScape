@@ -65,17 +65,21 @@ def main():
     for resident in town.agents:
         same, all_ = resident.counts()
         like, total = like + same, total + all_
-    print(json.dumps({
-        "framework": f"mesa {mesa.__version__}",
-        "agents": agents,
-        "ticks": ticks,
-        "agent_steps_per_second": agents * ticks / stepping,
-        "ticks_per_second": ticks / stepping,
-        "moves": town.moves,
-        "like": like / max(total, 1),
-        # Kibibytes on Linux, for the whole interpreter.
-        "peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
-    }))
+    print(
+        json.dumps(
+            {
+                "framework": f"mesa {mesa.__version__}",
+                "agents": agents,
+                "ticks": ticks,
+                "agent_steps_per_second": agents * ticks / stepping,
+                "ticks_per_second": ticks / stepping,
+                "moves": town.moves,
+                "like": like / max(total, 1),
+                # Kibibytes on Linux, for the whole interpreter.
+                "peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+            }
+        )
+    )
 
 
 if __name__ == "__main__":
