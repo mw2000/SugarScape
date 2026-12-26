@@ -57,6 +57,8 @@ pub struct Segregation {
     cells: Vec<u8>,
     /// Cell of each person.
     homes: Vec<u32>,
+    /// Empty cells, between turns.
+    vacant: Vacancies,
 }
 
 impl Segregation {
@@ -74,7 +76,8 @@ impl Segregation {
         for (person, &home) in homes.iter().enumerate() {
             cells[home as usize] = if person % 2 == 0 { 1 } else { 2 };
         }
-        Ok(Self { board, seed, tick: 0, cells, homes })
+        let vacant = Vacancies::new(&cells);
+        Ok(Self { board, seed, tick: 0, cells, homes, vacant })
     }
 
     /// Give everybody one turn, in random order, in which the discontented move. Gives the number
@@ -99,13 +102,16 @@ impl Segregation {
             let place = match self.board.rule {
                 Move::Nearest => self.nearest(home, color),
                 Move::Random => {
-                    let empty = self.vacancies().filter(|&cell| cell != home);
                     let count = self.cells.len() - self.homes.len();
                     let draw = below(draws, Purpose::Search, tick, person, count as u64);
-                    empty.clone().nth(usize::try_from(draw).expect("fewer than the cells"))
+                    Some(self.vacant.nth(u32::try_from(draw).expect("fewer than the cells")))
                 }
             };
             let place = place.unwrap_or(home);
+            if place != home {
+                self.vacant.change(place, false);
+                self.vacant.change(home, true);
+            }
             self.cells[place as usize] = color;
             self.homes[person as usize] = place;
             moves += u32::from(place != home);
@@ -166,5 +172,51 @@ impl Segregation {
     #[must_use]
     pub fn tick(&self) -> u32 {
         self.tick
+    }
+}
+
+/// Empty cells as a Fenwick tree of counts, so that the empty cell of some rank in row-major order
+/// is found without scanning the board.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Vacancies(Vec<u32>);
+
+impl Vacancies {
+    fn new(cells: &[u8]) -> Self {
+        let mut tree = vec![0; cells.len() + 1];
+        for (at, &color) in (1..).zip(cells) {
+            tree[at] += u32::from(color == 0);
+            let parent = at + (1 << at.trailing_zeros());
+            if parent < tree.len() {
+                tree[parent] += tree[at];
+            }
+        }
+        Self(tree)
+    }
+
+    fn change(&mut self, cell: u32, is_empty: bool) {
+        let mut at = cell as usize + 1;
+        while at < self.0.len() {
+            if is_empty {
+                self.0[at] += 1;
+            } else {
+                self.0[at] -= 1;
+            }
+            at += 1 << at.trailing_zeros();
+        }
+    }
+
+    /// The empty cell with `rank` empty cells before it.
+    fn nth(&self, mut rank: u32) -> u32 {
+        let tree = &self.0;
+        let (mut at, mut step) = (0, 1 << (tree.len() - 1).ilog2());
+        while step > 0 {
+            if at + step < tree.len() && tree[at + step] <= rank {
+                at += step;
+                rank -= tree[at];
+            }
+            step >>= 1;
+        }
+        assert!(at < tree.len() - 1, "fewer empty cells than the rank");
+        u32::try_from(at).expect("cells are indexed by u32")
     }
 }
