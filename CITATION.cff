@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+title: Sugarscape
+message: If you use this software in research, please cite it with the commit or version you ran.
+type: software
+authors:
+  - given-names: Mihir
+    family-names: Wadekar
+repository-code: https://github.com/mw2000/sugarscape
+abstract: >-
+  A deterministic agent-based simulation engine for computational economics, with replayable runs,
+  counterfactual branches, and paired experiments.
+keywords:
+  - agent-based modeling
+  - computational economics
+  - simulation
+version: 0.1.0

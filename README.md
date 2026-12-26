@@ -10,9 +10,34 @@ replaces an earlier Python model, kept in [`legacy/`](legacy). The aim is a
 laboratory for artificial economies; today it covers goods, families, markets,
 firms, a bank, and taxes.
 
-## Run it
+## Start in Python
 
-Rust 1.90 or newer:
+With Python 3.11 and Rust 1.90 or newer:
+
+```sh
+git clone https://github.com/mw2000/sugarscape && cd sugarscape
+pip install './crates/python[plot]'
+```
+
+```python
+import sugarscape as ss
+
+results = ss.experiment(
+    {"agents": 400, "metabolism": [2, 2]},
+    arms={"peaks": {}, "scattered": {"landscape": "scattered"}},
+    ticks=200,
+    replications=30,
+)
+results.summary(["population", "gini"])
+results.plot("gini")
+```
+
+This runs 60 worlds, compares them seed by seed, and shows that clustering the same land into two peaks
+kills more people and makes the rest less equal. The [notebooks](notebooks/README.md) take six such
+questions further, and [`crates/python`](crates/python/README.md) explains the interface, including
+Gymnasium and PettingZoo environments.
+
+## Start on the command line
 
 ```sh
 cargo build --release
@@ -31,7 +56,9 @@ never overwrites earlier results.
 
 An experiment is a TOML file: a shared `[world]`, then `[[arms]]` that
 override it or add shocks, or a `[sweep]` over settings. `branch = 100` runs
-one common past per seed and splits it at tick 100. The files in
+one common past per seed and splits it at tick 100; from there arms may differ in
+shocks and tax policy. In an arm, `"government.transfer" = 0` changes one setting and
+`government = { transfer = 0 }` replaces them all. The files in
 [`experiments/`](experiments) are examples, and
 [their notes](experiments/README.md) hold the results.
 
@@ -58,17 +85,6 @@ to demand on a sale, and barter and have children by rule; all founders start
 at age zero, nobody replaces the dead in a world without births, and the
 auctions ignore distance. Firms follow simple rules, cannot merge or borrow to
 invest, and make the same goods as the land.
-
-## Python
-
-```sh
-pip install ./crates/python
-```
-
-One agent, a whole society, or a tax planner can be controlled from outside;
-everyone else follows the built-in rules. See
-[`crates/python`](crates/python/README.md) for the interfaces and
-[the notes](experiments/README.md) for two trained baselines.
 
 ## Observability
 
@@ -129,5 +145,7 @@ in `NumPy`.
 ## Learn more
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md): the rules of a tick, and why.
+- [`ROADMAP.md`](ROADMAP.md): what comes next, and what limits today's results.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): checks and conventions.
 - [`research/literature.md`](research/literature.md): sources and comparisons.
+- [`CITATION.cff`](CITATION.cff): how to cite. Name the commit you ran, since rules change between versions.

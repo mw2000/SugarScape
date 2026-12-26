@@ -10,3 +10,27 @@
 7. Compare layouts, sparse worlds, parallel and accelerator implementations against scalar histories. Require measured improvements with identical outcomes, including across worker counts.
 
 Gates 0–7 are implemented. Gate 3 leaves out credit between relatives. Gate 4 leaves out public borrowing, public goods, several jurisdictions, and policies defined outside the engine; its only cost of trading is the sales tax. Gate 5 lets agents decide where to go, how much to value money, and what to demand on a sale, and governments their rates; bargaining, births and public investment are not decisions, and actions have no file format. Gate 6 gives firms simple rules and one owner each; they can set prices, open and close, but at most one per good opens in a tick, and none can merge or sell shares; one bank lends to them alone, nobody can deposit, and people can vote on one tax rate within a given institution but cannot invent one. Gate 7 compares layouts and thread counts against the scalar oracle and stored histories. It leaves out sparse worlds and accelerators, for the reasons in ADR 4 of [`ARCHITECTURE.md`](ARCHITECTURE.md), and stays far from the long-term target of 100 million agent-steps per second.
+
+# A tool for researchers
+
+The next gates turn the engine into something an economist can install, trust, and cite. Priorities, in order: correct and reproducible results, ease of use, speed, richer economies. Reinforcement learning stays supported and does not grow. Each gate leaves `main` working, and counts as passed only when its conditions hold there.
+
+| Gate | Passed when | State |
+| --- | --- | --- |
+| 8. Researcher experience | A clean environment installs the package from source with numpy and pandas alone; Python runs, branches, changes, and compares economies and agrees with the command line; six notebooks run in CI; wheels build for Linux, macOS, and Windows. | Built. Not on PyPI, and the repository has no license, which only its owner can decide. |
+| 9. Scientific foundations | Sugarscape by the book's rules, Schelling's segregation, and the Yard-Sale exchange each reproduce a quantitative result from the literature, with stated deviations; results are measured at several monetary scales and starting ages; every account and its rounding is documented. | Next. |
+| 10. Performance | One command reproduces a suite from a thousand to ten million founders on fixed and changing populations, with memory per agent; every optimization is measured against the commit before it; one workload is compared fairly with another framework. | Part exists from gate 7. |
+| 11. Experiments | Typed interventions beyond taxes and shocks can hit a running world, nested branches replay, and Latin hypercubes, Morris screening and Sobol indices recover known answers; one command validates a study's files. | Policy branches exist from gate 8. |
+| 12. Economic depth | Each mechanism has an account, an oracle, a measured cost, and one study. First candidates, since they lift known artifacts: starting ages, household saving and deposits, more goods with intermediate inputs. | Open. |
+| 13. Empirical research | A calibration recovers parameters that generated its own data, and then fits public moments with others held out. | Open. |
+| 14. Advanced execution | An accelerator or another layout beats the engine end to end on real hardware with identical histories, or the attempt is written up. | Open. Needs hardware with a GPU. |
+
+## What limits the results today
+
+These are the first work of gate 9, because every study inherits them:
+
+- Money is counted in whole units, so prices stall near one when goods are plentiful. The competition study reaches this.
+- At most one firm per good opens in a tick, and after the machines arrive one does in almost every tick.
+- All founders are of age zero, so generations rise and die in waves for hundreds of ticks.
+- Ties between equal cells fall to the lower index, which gives movement a direction.
+- The dead leave every distribution.
