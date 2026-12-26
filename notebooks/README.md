@@ -14,10 +14,12 @@ the others in under a minute.
 8. [Does a progressive tax pay for a basic income more fairly?](8_progressive.ipynb)
 9. [Does it matter who may open a firm?](9_competition.ipynb)
 10. [When does credit help, and when does it fail?](10_credit.ipynb)
+11. [Which settings decide how unequal a sugarscape becomes?](11_sensitivity.ipynb)
 
 ```sh
 pip install './crates/python[plot]' jupyterlab
 jupyter lab notebooks
 ```
 
-The numbers in the text belong to model version 8. CI runs every notebook but does not compare them.
+The numbers in the text of 1 to 10 belong to model version 8, and those of 11 to version 9. CI runs every
+notebook but does not compare them.
