@@ -24,6 +24,8 @@ pub struct Metrics {
     pub tills: u64,
     /// Goods firms hold.
     pub stocks: Basket,
+    /// Goods firms hold as materials.
+    pub materials: Basket,
     /// Capital of all firms.
     pub capital: u64,
     /// Capital per person.
@@ -107,6 +109,7 @@ impl Metrics {
             row.firms += u32::from(firm.capital > 0);
             row.tills += firm.cash;
             row.stocks[number % goods] += firm.stock;
+            row.materials[(number + 1) % goods] += firm.materials;
             row.capital += firm.capital;
             row.debt += firm.debt;
         }
@@ -167,6 +170,7 @@ impl Metrics {
             firms: 0,
             tills: 0,
             stocks: [0; 2],
+            materials: [0; 2],
             capital: 0,
             mean_capital: 0.0,
             debt: 0,

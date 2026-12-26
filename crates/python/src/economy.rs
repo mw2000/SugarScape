@@ -174,6 +174,7 @@ impl PyEconomy {
         table.set_item("owner", owners.into_pyarray(py))?;
         table.set_item("cash", numbers(|firm| firm.cash))?;
         table.set_item("stock", numbers(|firm| firm.stock))?;
+        table.set_item("materials", numbers(|firm| firm.materials))?;
         table.set_item("capital", numbers(|firm| firm.capital))?;
         table.set_item("debt", numbers(|firm| firm.debt))?;
         table.set_item("ask", numbers(|firm| firm.ask))?;

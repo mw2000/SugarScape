@@ -14,7 +14,7 @@ pub struct Targets;
 
 impl Targets {
     /// Values next to the limits and to the ends of the integer types.
-    const BOUNDARIES: [u32; 26] = [
+    const BOUNDARIES: [u32; 27] = [
         0,
         1,
         2,
@@ -35,6 +35,7 @@ impl Targets {
         Config::PRODUCTIVITY_MAX + 1,
         Config::RESERVE_MAX,
         Config::LEVERAGE_MAX,
+        Government::WHOLE - 1,
         Government::WHOLE,
         Government::WHOLE + 1,
         Config::CELLS_MAX,
@@ -47,14 +48,14 @@ impl Targets {
     /// Size of an agent in a snapshot.
     const AGENT_BYTES: usize = 84;
     /// Size of everything before the land.
-    const HEADER_BYTES: usize = 344;
+    const HEADER_BYTES: usize = 348;
     /// Size of a firm in a snapshot.
-    const FIRM_BYTES: usize = 48;
+    const FIRM_BYTES: usize = 56;
     const CALIBRATIONS: [&str; 2] = [
         include_str!("../../../calibration/recovery.toml"),
         include_str!("../../../calibration/united-states.toml"),
     ];
-    const CORPUS: [&str; 14] = [
+    const CORPUS: [&str; 15] = [
         include_str!("../../../experiments/inequality.toml"),
         include_str!("../../../experiments/geography.toml"),
         include_str!("../../../experiments/drought.toml"),
@@ -69,6 +70,7 @@ impl Targets {
         include_str!("../../../experiments/competition.toml"),
         include_str!("../../../experiments/reform.toml"),
         include_str!("../../../experiments/saving.toml"),
+        include_str!("../../../experiments/materials.toml"),
     ];
 
     /// Attack each target once.
@@ -147,7 +149,7 @@ impl Targets {
 
     fn config(case: &mut Case, random: &mut Random) {
         for _ in 0..random.within(1, 3) {
-            let value = Self::BOUNDARIES[random.below(26) as usize];
+            let value = Self::BOUNDARIES[random.below(27) as usize];
             let config = &mut case.config;
             let [spice, fertility] = [&mut config.spice, &mut config.fertility]
                 .map(|range| range.get_or_insert([1, 4]).each_mut());
@@ -204,6 +206,7 @@ impl Targets {
                 &mut industry.adjustment,
                 &mut industry.patience,
                 &mut industry.entrants,
+                &mut industry.materials,
                 &mut credit.reserve,
                 &mut credit.leverage,
                 &mut credit.interest,
@@ -212,8 +215,8 @@ impl Targets {
                 &mut credit.deposit_rate,
                 &mut vote.step,
             ];
-            let choice = random.below(47) as usize;
-            *fields.into_iter().nth(choice).expect("forty-seven fields") = value;
+            let choice = random.below(48) as usize;
+            *fields.into_iter().nth(choice).expect("forty-eight fields") = value;
             let [low_rate, high_from, high_rate] = brackets;
             government.income_tax = vec![[0, low_rate], [high_from, high_rate]];
             government.vote = (random.below(4) == 0).then_some(vote);
@@ -299,15 +302,15 @@ impl Targets {
                 }
                 // Copy one setting over another, or move the treasury.
                 4 if random.below(2) == 0 => {
-                    let from = random.below(86) as usize * 4;
-                    let to = random.below(86) as usize * 4;
+                    let from = random.below(87) as usize * 4;
+                    let to = random.below(87) as usize * 4;
                     if from.max(to) + 4 <= bytes.len() {
                         bytes.copy_within(from..from + 4, to);
                     }
                 }
                 4 => bytes.iter_mut().skip(word).take(8).for_each(|byte| *byte = 0),
                 _ => {
-                    let value = Self::BOUNDARIES[random.below(26) as usize];
+                    let value = Self::BOUNDARIES[random.below(27) as usize];
                     if let Some(target) = bytes.get_mut(word..word + 4) {
                         target.copy_from_slice(&value.to_le_bytes());
                     }
@@ -388,13 +391,15 @@ impl Targets {
             let limit = if agents.is_empty() { patience + 1 } else { patience.max(1) };
             assert!(firm.idle < limit, "an owner kept a firm for too long");
             if patience > 0 && firm.owner.is_none() && firm.capital == 0 {
-                let left = [firm.cash, firm.stock, firm.debt, firm.ask];
-                assert_eq!(left, [0; 4], "a closed firm holds something");
+                let left = [firm.cash, firm.stock, firm.materials, firm.debt, firm.ask];
+                assert_eq!(left, [0; 5], "a closed firm holds something");
                 continue;
             }
             let is_owned = agents.iter().any(|agent| Some(agent.id) == firm.owner);
             assert_eq!(is_owned, !agents.is_empty(), "a firm without a living owner");
             assert!(firm.capital > 0, "a firm without capital");
+            let uses = industry.materials > 0;
+            assert!(uses || firm.materials == 0, "materials nobody needs");
         }
         assert!(government.is_some() || simulation.treasury() == 0, "nobody owns the treasury");
         let assessed = government.is_none_or(|g| simulation.tick().is_multiple_of(g.period));
@@ -417,7 +422,7 @@ impl Targets {
                     text.splice(b..b, copied);
                 }
                 _ => {
-                    let value = Self::BOUNDARIES[random.below(26) as usize].to_string();
+                    let value = Self::BOUNDARIES[random.below(27) as usize].to_string();
                     let digits = (a..text.len()).find(|&i| text[i].is_ascii_digit()).unwrap_or(a);
                     text.splice(digits..=digits, value.into_bytes());
                 }
@@ -442,7 +447,7 @@ impl Targets {
     }
 
     fn experiment(case: &mut Case, random: &mut Random) {
-        let mut text = Self::CORPUS[random.below(14) as usize].as_bytes().to_vec();
+        let mut text = Self::CORPUS[random.below(15) as usize].as_bytes().to_vec();
         if !Self::mutate(&mut text, random) {
             return;
         }
@@ -476,7 +481,7 @@ impl Targets {
     fn act(random: &mut Random) -> Action {
         let mut value = || match random.below(8) {
             0..5 => None,
-            5 => Some(Self::BOUNDARIES[random.below(26) as usize]),
+            5 => Some(Self::BOUNDARIES[random.below(27) as usize]),
             _ => Some(random.below(24)),
         };
         Action { path: value(), thrift: value(), markup: value() }

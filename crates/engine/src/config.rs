@@ -213,6 +213,8 @@ impl Config {
             (industry.arrival <= Self::TICKS_MAX, "arrival out of range"),
             (industry.adjustment <= whole, "adjustment out of range"),
             (industry.patience <= Self::TICKS_MAX, "patience out of range"),
+            (industry.materials < whole, "materials out of range"),
+            (industry.materials == 0 || self.spice.is_some(), "materials need a second good"),
             (within(industry.entrants, Self::FIRMS_MAX), "entrants out of range"),
             (within(credit.reserve, Self::RESERVE_MAX), "reserve out of range"),
             (within(credit.leverage, Self::LEVERAGE_MAX), "leverage out of range"),

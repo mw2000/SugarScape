@@ -32,6 +32,9 @@ pub struct Industry {
     /// Ticks without a dividend or growth after which an owner closes a firm, and within which a
     /// new firm must earn back its capital. Zero keeps the number of firms fixed.
     pub patience: u32,
+    /// Parts of a unit of the other good used up for each unit a firm makes, below one whole.
+    /// Zero means firms need none. At a whole or more, neither good could pay for the other.
+    pub materials: u32,
     /// Most new firms per good and tick.
     pub entrants: u32,
 }
@@ -48,6 +51,7 @@ impl Default for Industry {
             arrival: 0,
             adjustment: 0,
             patience: 0,
+            materials: 0,
             entrants: 1,
         }
     }
@@ -74,16 +78,18 @@ impl Industry {
     }
 
     /// Whether a new firm would earn back the capital put into it before its founder gives up,
-    /// at today's price and wage and with the best crew it can pay from its own cash.
-    fn pays_back(&self, price: u64, wage: u64, people: u64, tick: u32) -> bool {
-        let capital = self.capital.into();
+    /// at today's prices and wage and with the best crew it can pay from its own cash. A unit is
+    /// worth its price less the materials it uses up.
+    fn pays_back(&self, prices: [u64; 2], wage: u64, people: u64, tick: u32) -> bool {
+        let (capital, price, added) = (self.capital.into(), prices[0], self.added(prices));
         let mut recruiter = Recruiter {
             number: 0,
-            price,
+            price: added,
             budget: self.cash.into(),
             capital,
             crew: 0,
             parts: self.parts(0, capital, tick),
+            cap: u64::MAX,
             limit: u64::MAX,
         };
         let (mut crew, mut parts) = (0, recruiter.parts);
@@ -94,8 +100,39 @@ impl Industry {
         let worn = Government::share(capital, self.depreciation);
         let cost =
             scale * (u128::from(wage) * u128::from(crew) + u128::from(price) * u128::from(worn));
-        let profit = (u128::from(price) * u128::from(parts)).saturating_sub(cost);
+        let profit = (u128::from(added) * u128::from(parts)).saturating_sub(cost);
         profit * u128::from(self.patience) >= scale * u128::from(price) * u128::from(capital)
+    }
+
+    /// What a unit adds at the prices of a product and its input, once its materials are paid.
+    fn added(&self, [price, input]: [u64; 2]) -> u64 {
+        price.saturating_sub(Government::share(input, self.materials))
+    }
+
+    /// Units of materials that making some units uses up, rounded up against the firm.
+    fn used(&self, units: u64) -> u64 {
+        (u128::from(units) * u128::from(self.materials))
+            .div_ceil(Government::WHOLE.into())
+            .try_into()
+            .expect("the limits bound output")
+    }
+
+    /// Materials a firm needs to make, in the next tick, what a tenth more than a crew could, and
+    /// at least one worker more.
+    pub(crate) fn needs(&self, firm: &Firm, crew: u64, tick: u32) -> u64 {
+        self.used(self.parts(crew + (crew / 10).max(1), firm.capital, tick) / Self::SCALE)
+    }
+
+    /// Most output, in parts of a unit, that a firm's materials allow.
+    fn cap(&self, firm: &Firm) -> u64 {
+        match self.materials {
+            0 => u64::MAX,
+            rate => {
+                let units = u128::from(firm.materials) * u128::from(Government::WHOLE);
+                let units = u64::try_from(units / u128::from(rate)).unwrap_or(u64::MAX);
+                units.saturating_mul(Self::SCALE)
+            }
+        }
     }
 
     /// Most units one firm can make in a tick in a world of this size, whatever technology an
@@ -122,6 +159,8 @@ pub struct Firm {
     pub cash: u64,
     /// Finished goods not yet sold.
     pub stock: u64,
+    /// Units of the other good bought to make its own. Zero where firms need none.
+    pub materials: u64,
     /// Units of its own product turned into means of production.
     pub capital: u64,
     /// Money owed to the bank.
@@ -136,12 +175,15 @@ pub struct Firm {
 /// A firm while it bids for one worker after another.
 struct Recruiter {
     number: u32,
+    /// What a unit adds once its materials are paid.
     price: u64,
     budget: u64,
     capital: u64,
     crew: u64,
-    /// Output with the crew so far.
+    /// Output with the crew so far, as far as materials reach.
     parts: u64,
+    /// Most output the firm's materials allow.
+    cap: u64,
     /// The last bid.
     limit: u64,
 }
@@ -151,7 +193,7 @@ impl Recruiter {
     /// a crew fills up from the first worker.
     fn advance(&mut self, industry: Industry, tick: u32) -> u64 {
         self.crew += 1;
-        let parts = industry.parts(self.crew, self.capital, tick);
+        let parts = industry.parts(self.crew, self.capital, tick).min(self.cap);
         let worth =
             u128::from(self.price) * u128::from(parts - self.parts) / u128::from(Industry::SCALE);
         let worth = u64::try_from(worth).unwrap_or(u64::MAX);
@@ -248,25 +290,23 @@ impl Simulation {
     ///
     /// A firm's next bid is never above its last, so the best bid left is always some firm's next.
     fn bid_for_labor(&mut self, industry: Industry) {
+        let room = self.config.credit.map_or(0, |credit| self.room(credit));
         let Self { config, firms, bids, asks, turns, prices, .. } = self;
-        // Everyone gets the same part of what the bank can still lend.
-        let room = config.credit.map_or(0, |credit| {
-            let loans = firms.iter().map(|firm| firm.debt).sum::<u64>();
-            self.bank.capacity(credit).saturating_sub(loans) / turns.len() as u64
-        });
         let mut recruiters: Vec<Recruiter> = turns
             .iter()
             .map(|&number| {
                 let firm = &firms[number as usize];
-                let price = prices[number as usize % config.goods()];
+                let (goods, good) = (config.goods(), number as usize % config.goods());
+                let price = prices[good];
                 let line = config.credit.map_or(0, |credit| credit.line(firm, price, room));
                 Recruiter {
                     number,
-                    price,
+                    price: industry.added([price, prices[(good + 1) % goods]]),
                     budget: firm.cash + line,
                     capital: firm.capital,
                     crew: 0,
-                    parts: industry.parts(0, firm.capital, self.tick),
+                    parts: industry.parts(0, firm.capital, self.tick).min(industry.cap(firm)),
+                    cap: industry.cap(firm),
                     limit: u64::MAX,
                 }
             })
@@ -288,13 +328,19 @@ impl Simulation {
         }
     }
 
-    /// Make goods, wear capital out, and put some of the product back into it if that pays.
+    /// Make goods as far as materials reach, wear capital out, and put some of the product back
+    /// into it if that pays.
     fn produce(&mut self, industry: Industry, flows: &mut Flows) {
         let interest = self.config.credit.map_or(0, |credit| credit.interest);
         let cost = u64::from(industry.depreciation) + u64::from(interest);
+        let goods = self.config.goods();
         for (number, (firm, &crew)) in self.firms.iter_mut().zip(&self.crews).enumerate() {
-            let good = number % self.config.goods();
-            let made = industry.parts(crew, firm.capital, self.tick) / Industry::SCALE;
+            let good = number % goods;
+            let parts = industry.parts(crew, firm.capital, self.tick).min(industry.cap(firm));
+            let made = parts / Industry::SCALE;
+            let used = industry.used(made);
+            firm.materials -= used;
+            flows.used[(number + 1) % goods] += used;
             firm.stock += made;
             flows.produced[good] += made;
             let (opening, is_open) = (firm.capital, firm.owner.is_some());
@@ -355,9 +401,10 @@ impl Simulation {
         let least = self.asks.first().map_or(0, |ask| ask.0);
         let wage = flows.money.wages.checked_div(flows.employed.into()).unwrap_or(least);
         let (cash, capital) = (u64::from(industry.cash), u64::from(industry.capital));
-        for good in 0..self.config.goods() {
-            let price = self.prices[good];
-            if price == 0 || !industry.pays_back(price, wage, self.asks.len() as u64, next) {
+        let goods = self.config.goods();
+        for good in 0..goods {
+            let prices = [self.prices[good], self.prices[(good + 1) % goods]];
+            if prices[0] == 0 || !industry.pays_back(prices, wage, self.asks.len() as u64, next) {
                 continue;
             }
             let draws = Draws(self.config.seed);

@@ -22,7 +22,7 @@ enum Column {
 }
 
 /// Every column of the file, in order.
-const COLUMNS: [(&str, Column); 101] = [
+const COLUMNS: [(&str, Column); 112] = [
     ("tick", Column::Count(|row| row.tick.into())),
     ("population", Column::Count(|row| row.population.into())),
     ("descendants", Column::Count(|row| row.descendants.into())),
@@ -69,6 +69,16 @@ const COLUMNS: [(&str, Column); 101] = [
     ("spice_invested", Column::Count(|row| row.flows.invested[1])),
     ("sugar_stocks", Column::Count(|row| row.stocks[0])),
     ("spice_stocks", Column::Count(|row| row.stocks[1])),
+    ("sugar_materials", Column::Count(|row| row.materials[0])),
+    ("spice_materials", Column::Count(|row| row.materials[1])),
+    ("sugar_delivered", Column::Count(|row| row.flows.delivered[0])),
+    ("spice_delivered", Column::Count(|row| row.flows.delivered[1])),
+    ("sugar_wholesale", Column::Count(|row| row.flows.wholesale[0])),
+    ("spice_wholesale", Column::Count(|row| row.flows.wholesale[1])),
+    ("sugar_used", Column::Count(|row| row.flows.used[0])),
+    ("spice_used", Column::Count(|row| row.flows.used[1])),
+    ("sugar_returned", Column::Count(|row| row.flows.returned[0])),
+    ("spice_returned", Column::Count(|row| row.flows.returned[1])),
     ("worn", Column::Count(|row| row.flows.worn)),
     ("sugar_staked", Column::Count(|row| row.flows.staked[0])),
     ("spice_staked", Column::Count(|row| row.flows.staked[1])),
@@ -78,6 +88,7 @@ const COLUMNS: [(&str, Column); 101] = [
     ("wages", Column::Count(|row| row.flows.money.wages)),
     ("takings", Column::Count(|row| row.flows.money.takings)),
     ("dividends", Column::Count(|row| row.flows.money.dividends)),
+    ("purchases", Column::Count(|row| row.flows.money.purchases)),
     ("interest", Column::Count(|row| row.flows.money.interest)),
     ("distributed", Column::Count(|row| row.flows.money.distributed)),
     ("lent", Column::Count(|row| row.flows.money.lent)),
@@ -176,6 +187,9 @@ impl Metrics {
             | "founded" | "closed" => config.industry.is_some(),
             "debt" | "vault" | "deficit" | "interest" | "distributed" | "lent" | "repaid"
             | "covered" | "defaulted" => config.credit.is_some(),
+            "materials" | "delivered" | "wholesale" | "used" | "returned" | "purchases" => {
+                config.industry.is_some_and(|industry| industry.materials > 0)
+            }
             "deposits" | "deposited" | "withdrawn" | "deposit_interest" | "unpaid" => {
                 config.credit.is_some_and(|credit| credit.saving > 0)
             }

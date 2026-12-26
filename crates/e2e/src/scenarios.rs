@@ -50,12 +50,13 @@ vote = { step = 500, by = "person" }
 
 [world.industry]
 firms = 4
-cash = 0
+cash = 100
 capital = 60
 automation = 500
 arrival = 12
 adjustment = 1000
 patience = 4
+materials = 2000
 entrants = 2
 
 [world.credit]
@@ -203,7 +204,7 @@ impl Scenarios {
         let rows: Vec<_> =
             reader.get_row_iter(None).expect("rows").map(|row| row.expect("a row")).collect();
         assert_eq!(rows.len(), 25);
-        let (mut events, mut receipts, mut jobs, mut loans) = (0, 0, 0, 0);
+        let (mut events, mut receipts, mut jobs, mut loans, mut used) = (0, 0, 0, 0, 0);
         for (tick, row) in (0_u32..).zip(&rows) {
             let shock = match tick {
                 12 => 4,
@@ -235,6 +236,7 @@ impl Scenarios {
             receipts += money.sales_tax.min(money.income_tax).min(money.transferred);
             jobs += flows.employed;
             loans += money.lent;
+            used += flows.used[0] + flows.used[1];
             events += u64::from(flows.births) + flows.deals + flows.sold[0] + flows.sold[1];
             if tick == 24 {
                 assert_eq!(read("gini").to_bits(), run.last.gini.to_bits());
@@ -243,7 +245,10 @@ impl Scenarios {
         }
         assert!(events > 100, "the design exercises trade and births");
         assert!(receipts > 0, "the design exercises taxes and transfers");
-        assert!(jobs > 0 && loans > 0, "the design exercises jobs and loans");
+        assert!(
+            jobs > 0 && loans > 0 && used > 0,
+            "the design exercises jobs, loans and materials"
+        );
 
         let snapshot = "results/study/shocked/9.snapshot";
         let bytes = fs::read(program.directory.join(snapshot)).expect("a snapshot");

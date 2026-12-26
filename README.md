@@ -196,6 +196,17 @@ before them, with the range:
 | `--full`, 100,000 founders | 0.65 M (0.60–0.67) | 0.61 M (0.60–0.71) |
 | `--workload saving`: `--full` with half of all money on deposit | | 0.64 M (0.56–0.70) |
 
+Materials (ADR 18) add 8 bytes to every firm and nothing to agents: peak memory at a million
+founders is 331.7 MiB before and 331.6 after. Speed did not change beyond the spread between runs,
+which was wide on this machine. The same measure against commit `21bdeee`:
+
+| World | Before | After |
+| --- | ---: | ---: |
+| default rules, 100,000 founders | 6.09 M (4.74–7.11) | 6.24 M (5.24–7.07) |
+| default rules, 1,000,000 founders | 2.04 M (1.86–2.35) | 2.06 M (1.88–2.44) |
+| `--full`, 100,000 founders | 0.57 M (0.46–0.65) | 0.53 M (0.45–0.64) |
+| `--workload materials`: `--full` with a fifth of a unit of materials | | 0.58 M (0.50–0.64) |
+
 `--threads` shares the work of one world, with the same history. It pays only
 in large ones. Agent-steps/s, medians of three; the last two rows are single
 runs of 20 ticks:

@@ -13,8 +13,18 @@ enum Seller {
     Firm(usize),
 }
 
+/// Who buys a unit: a person, or a firm that needs it as materials.
+#[derive(Clone, Copy)]
+enum Buyer {
+    Agent(u32),
+    Firm(usize),
+}
+
 /// Bids and asks that met, best first, each with its price.
 type Matches<B, A> = Vec<(u64, B, u64, A)>;
+
+/// Orders by price, then by who goes first: firms after people, earlier units, higher draws.
+type Book<T> = BTreeMap<(u64, (bool, u64, u64, u32)), T>;
 
 /// Money: auctions, taxes, and transfers, found by search instead of by formula.
 impl Oracle {
@@ -84,9 +94,18 @@ impl Oracle {
         Some((matches, clears[(clears.len() - 1) / 2]))
     }
 
-    fn auction(&mut self, market: Market, good: usize, engine: &Simulation, flows: &mut Flows) {
+    /// Everyone's bids and asks for a good, as far as anyone would trade.
+    fn book(
+        &self,
+        market: Market,
+        good: usize,
+        engine: &Simulation,
+    ) -> (Book<Buyer>, Book<Seller>) {
         let rate = self.config.government.as_ref().map_or(0, |g| g.sales_tax);
-        let everything: u64 = self.agents.values().map(|agent| agent.cash + agent.deposit).sum();
+        // Nobody can be paid more than all money of agents and firms.
+        let everything: u64 =
+            self.agents.values().map(|agent| agent.cash + agent.deposit).sum::<u64>()
+                + self.firms.iter().map(|firm| firm.cash).sum::<u64>();
         let mut bids = BTreeMap::new();
         let mut asks = BTreeMap::new();
         for agent in self.agents.values() {
@@ -106,7 +125,8 @@ impl Oracle {
             };
             let bid = Self::last(everything, wants);
             if bid > 0 {
-                bids.insert((bid, precedence), agent.id);
+                let (draw, id) = precedence;
+                bids.insert((bid, (true, 0, draw, id)), Buyer::Agent(agent.id));
             }
             let refuses = |price: u64| {
                 agent.wealth[good] < 2 || {
@@ -132,23 +152,28 @@ impl Oracle {
         }
         // Firms come after people at the same price, each with one unit before any with its next.
         let people = self.agents.len() as u64;
+        let wanted = self.want(good, engine, &mut bids);
         for number in (0..self.firms.len()).filter(|&number| self.product(number) == good) {
             let id = u32::try_from(number).expect("few firms");
             let draw = u64::MAX - engine.draw(Purpose::Industry, id);
             let ask = self.asking(number);
-            // Everyone buys at most one unit, and one more can bound the price.
-            for unit in 0..self.firms[number].stock.min(people + 1) {
+            // Everyone buys at most one unit, firms what they want, and one more can bound the price.
+            for unit in 0..self.firms[number].stock.min(people + wanted + 1) {
                 asks.insert((ask, (true, unit, draw, u32::MAX - id)), Seller::Firm(number));
             }
         }
+        (bids, asks)
+    }
 
+    fn auction(&mut self, market: Market, good: usize, engine: &Simulation, flows: &mut Flows) {
+        let rate = self.config.government.as_ref().map_or(0, |g| g.sales_tax);
+        let (bids, asks) = self.book(market, good, engine);
         let Some((matches, uniform)) = Self::cross(bids, asks) else { return };
         for (bid, buyer, ask, seller) in matches {
             let price = match market.auction {
                 Auction::Uniform => uniform,
                 Auction::Discriminatory => u64::midpoint(ask, bid),
             };
-            let tax = Self::percent(price, rate);
             let happiness = |agents: &BTreeMap<u32, Agent>, id: u32| {
                 let agent = agents[&id];
                 let part = |need: u32, held: u64| {
@@ -158,14 +183,33 @@ impl Oracle {
                 part(agent.metabolism[good], agent.wealth[good])
                     + part(thrift.unwrap_or(market.thrift), agent.cash + agent.deposit)
             };
-            let before = happiness(&self.agents, buyer);
-            let customer = self.agents.get_mut(&buyer).expect("alive");
-            customer.wealth[good] += 1;
-            customer.cash -= price + tax;
-            assert!(happiness(&self.agents, buyer) > before, "a purchase hurt someone");
+            let customer = match buyer {
+                Buyer::Agent(buyer) => {
+                    let tax = Self::percent(price, rate);
+                    let before = happiness(&self.agents, buyer);
+                    let customer = self.agents.get_mut(&buyer).expect("alive");
+                    customer.wealth[good] += 1;
+                    customer.cash -= price + tax;
+                    assert!(happiness(&self.agents, buyer) > before, "a purchase hurt someone");
+                    flows.money.sales_tax += tax;
+                    self.treasury += tax;
+                    Some(buyer)
+                }
+                Buyer::Firm(number) => {
+                    let firm = &mut self.firms[number];
+                    // What its cash does not cover, the firm borrows.
+                    let loan = price.saturating_sub(firm.cash);
+                    firm.debt += loan;
+                    firm.cash += loan;
+                    firm.cash -= price;
+                    firm.materials += 1;
+                    flows.money.lent += loan;
+                    None
+                }
+            };
             match seller {
                 Seller::Agent(seller) => {
-                    assert_ne!(buyer, seller, "someone traded with themselves");
+                    assert_ne!(customer, Some(seller), "someone traded with themselves");
                     let before = happiness(&self.agents, seller);
                     let merchant = self.agents.get_mut(&seller).expect("alive");
                     merchant.wealth[good] -= 1;
@@ -174,20 +218,68 @@ impl Oracle {
                         merchant.income += price;
                     }
                     assert!(happiness(&self.agents, seller) > before, "a sale hurt someone");
+                    if customer.is_none() {
+                        flows.delivered[good] += 1;
+                        flows.money.purchases += price;
+                    }
                 }
                 Seller::Firm(number) => {
                     let firm = &mut self.firms[number];
                     firm.stock -= 1;
                     firm.cash += price;
-                    flows.supplied[good] += 1;
-                    flows.money.takings += price;
+                    if customer.is_some() {
+                        flows.supplied[good] += 1;
+                        flows.money.takings += price;
+                    } else {
+                        flows.wholesale[good] += 1;
+                    }
                 }
             }
             flows.sold[good] += 1;
             flows.revenue[good] += price;
-            flows.money.sales_tax += tax;
-            self.treasury += tax;
         }
+    }
+
+    /// Bid for the materials firms lack to make, in the next tick, what a tenth more than this
+    /// tick's crew could, and at least one worker more. A firm bids a tenth above the last price of
+    /// the good, short of what a unit makes at the last price of its product, for as many units as
+    /// it can pay from its cash and what it can borrow. Gives the units bid for.
+    fn want(&self, good: usize, engine: &Simulation, bids: &mut Book<Buyer>) -> u64 {
+        let Some(industry) = self.config.industry.filter(|industry| industry.materials > 0) else {
+            return 0;
+        };
+        if self.agents.is_empty() {
+            return 0;
+        }
+        let rate = u64::from(industry.materials);
+        // Up to a tenth above the last price of the good, but no more than a unit of it makes.
+        let ceiling = self.prices[good] + self.prices[good] / 10;
+        let made_here = (0..self.firms.len()).filter(|&number| self.product(number) == good);
+        let offered: u64 = made_here.map(|number| self.firms[number].stock).sum();
+        let most = self.agents.len() as u64 + offered + 1;
+        let mut wanted = 0;
+        for number in 0..self.firms.len() {
+            let firm = self.firms[number];
+            let worth = u128::from(self.prices[self.product(number)]) * 10_000 / u128::from(rate);
+            let bid = u64::try_from(worth).unwrap_or(u64::MAX).min(ceiling);
+            if self.product(number) == good || firm.owner.is_none() || bid == 0 {
+                continue;
+            }
+            let crew = self.crews.get(number).copied().unwrap_or(0);
+            let more = if crew < 10 { 1 } else { crew / 10 };
+            let made = self.output(industry, crew + more, firm.capital) / 100_000_000;
+            let made = u64::try_from(made).expect("small worlds");
+            let lacking = (made * rate).div_ceil(10_000).saturating_sub(firm.materials);
+            let id = u32::try_from(number).expect("few firms");
+            let draw = engine.draw(Purpose::Industry, id);
+            let budget = firm.cash + self.borrowable(number);
+            let affordable = Self::last(budget, |units| units * bid <= budget);
+            for unit in 0..lacking.min(affordable).min(most) {
+                bids.insert((bid, (false, u64::MAX - unit, draw, id)), Buyer::Firm(number));
+                wanted += 1;
+            }
+        }
+        wanted
     }
 
     /// Count votes on the flat rate, comparing everyone with everyone else.

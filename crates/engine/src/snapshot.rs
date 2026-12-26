@@ -9,9 +9,9 @@ use crate::{
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 /// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
-const SETTINGS: usize = 52 + 2 * Government::BRACKETS_MAX;
+const SETTINGS: usize = 53 + 2 * Government::BRACKETS_MAX;
 /// Magic, version, settings, the seed, tick, identities, population, number of firms, treasury,
 /// the bank's two sides, and two prices.
 const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 4 * 4 + 5 * 8;
@@ -19,8 +19,8 @@ const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 4 * 4 + 5 * 8;
 const SITE_BYTES: u64 = 4;
 /// Nine 32-bit fields, two holdings, cash, deposit, income, and the wealth of the parents.
 const AGENT_BYTES: u64 = 9 * 4 + 6 * 8;
-/// Owner, idle ticks, cash, stock, capital, debt, and price.
-const FIRM_BYTES: u64 = 2 * 4 + 5 * 8;
+/// Owner, idle ticks, cash, stock, materials, capital, debt, and price.
+const FIRM_BYTES: u64 = 2 * 4 + 6 * 8;
 /// Parent of a founder, and owner of a firm that is closed or in a world where nobody is alive.
 const NOBODY: u32 = u32::MAX;
 
@@ -137,6 +137,9 @@ impl Simulation {
             let held: u128 = agents.iter().map(|agent| u128::from(agent.wealth[good])).sum();
             let makers = firms.iter().skip(good).step_by(config.goods());
             let stored: u128 = makers.map(|firm| u128::from(firm.stock)).sum();
+            // Firms of the other good hold it as materials.
+            let users = firms.iter().skip((good + 1) % config.goods()).step_by(config.goods());
+            let stored = stored + users.map(|firm| u128::from(firm.materials)).sum::<u128>();
             let lying: u128 = land[good].iter().map(|&units| u128::from(units)).sum();
             if held + stored + lying > source + output {
                 return Err(Error::Snapshot("more goods than ever existed"));
@@ -200,6 +203,7 @@ impl Simulation {
 
     fn check_firms(config: &Config, firms: &[Firm], agents: &[Agent]) -> Result<(), Error> {
         let patience = config.industry.map_or(0, |industry| industry.patience);
+        let uses = config.industry.is_some_and(|industry| industry.materials > 0);
         for firm in firms {
             if patience > 0 && *firm == Firm::default() {
                 continue;
@@ -210,6 +214,7 @@ impl Simulation {
             };
             let checks = [
                 (is_owned, "a firm belongs to nobody alive"),
+                (uses || firm.materials == 0, "materials where nobody needs them"),
                 (
                     (1..=u64::from(Config::CAPITAL_MAX)).contains(&firm.capital),
                     "impossible capital",
@@ -315,7 +320,7 @@ impl Simulation {
         }
         let vote = government.and_then(|government| government.vote);
         put(&vote.map_or([0; 2], |vote| [vote.step, u32::from(vote.by == Franchise::Cash)]));
-        put(&config.industry.map_or([0; 10], |industry| {
+        put(&config.industry.map_or([0; 11], |industry| {
             [
                 industry.firms,
                 industry.cash,
@@ -327,6 +332,7 @@ impl Simulation {
                 industry.adjustment,
                 industry.patience,
                 industry.entrants,
+                industry.materials,
             ]
         }));
         put(&config.credit.map_or([0; 6], |credit| {
@@ -396,7 +402,8 @@ impl Simulation {
         for firm in &self.firms {
             bytes.extend_from_slice(&firm.owner.unwrap_or(NOBODY).to_le_bytes());
             bytes.extend_from_slice(&firm.idle.to_le_bytes());
-            for value in [firm.cash, firm.stock, firm.capital, firm.debt, firm.ask] {
+            for value in [firm.cash, firm.stock, firm.materials, firm.capital, firm.debt, firm.ask]
+            {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }
@@ -483,6 +490,7 @@ impl Reader<'_> {
             adjustment: self.u32()?,
             patience: self.u32()?,
             entrants: self.u32()?,
+            materials: self.u32()?,
         };
         Ok((industry.firms > 0).then_some(industry))
     }
@@ -505,6 +513,7 @@ impl Reader<'_> {
             owner: (owner != NOBODY).then_some(owner),
             cash: self.u64()?,
             stock: self.u64()?,
+            materials: self.u64()?,
             capital: self.u64()?,
             debt: self.u64()?,
             ask: self.u64()?,

@@ -64,6 +64,8 @@ class Industry(TypedDict, total=False):
     - `automation`: work of a unit of capital alone, as a share of a worker's, from tick `arrival`.
     - `adjustment`: share by which a firm moves its own price each tick. Zero follows the market.
     - `patience`: ticks without a return before an owner closes a firm. Zero forbids entry and exit.
+    - `materials`: parts of a unit of the other good, in basis points below 10000, used up for each
+      unit made. Zero means none are needed.
     - `entrants`: most new firms per good and tick.
     """
 
@@ -77,6 +79,7 @@ class Industry(TypedDict, total=False):
     adjustment: int
     patience: int
     entrants: int
+    materials: int
 
 
 class Credit(TypedDict, total=False):

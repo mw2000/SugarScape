@@ -1,6 +1,6 @@
 # Architecture
 
-`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/classics` holds published models to test methods on. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 9.
+`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/classics` holds published models to test methods on. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 10.
 
 ## Why start again?
 
@@ -12,13 +12,13 @@ Use contiguous row-major cells and living agents sorted by identity. Identities 
 
 1. **Renew.** Remove up to the shock amount of each good per cell, then grow to the local cap at the configured rate.
 2. **Propose.** From the same occupancy image, choose among home and vacant cells along four cardinal rays. Maximize value, then minimize distance. Among cells that are still equal, each agent has a random order of the four directions for this tick; with `ties = "index"`, the lowest row-major index wins instead. With one good, value is sugar. With two, it is `m1 * w2 * sugar + m2 * w1 * spice` for metabolisms `m` and holdings `w`: units weighted by the agent's marginal rate of substitution. An agent with a path of its own takes that instead, as in ADR 8. Occupants do not block sight. Bounded edges stop a ray; toroidal edges wrap.
-3. **Hire.** Firms and agents without a path of their own meet at a labor auction, as in ADR 9. Those hired stay home. Firms then produce, wear out capital, and invest.
+3. **Hire.** Firms and agents without a path of their own meet at a labor auction, as in ADR 9. Those hired stay home. Firms then produce as far as their materials reach, as in ADR 18, wear out capital, and invest.
 4. **Move.** The highest seeded priority wins each destination (larger ID breaks ties). Losers stay. No swaps or fallback search. This avoids order-dependent access to vacated land.
 5. **Live.** Harvest everything on the cell, unless employed, and eat up to metabolism. Agents left without any one good, or as old as their lifespan, die and leave the map.
 6. **Bequeath.** The bank pays the deposits of the dead into their estates. With inheritance, split each estate, good by good, equally among the children still alive after step 5; leftover units go to the eldest, one each. Without inheritance or heirs, destroy it. Cash with heirs pays the estate tax and is then split the same way; cash without heirs falls to the treasury, or is lost where there is no government. A firm goes whole and untaxed to the eldest child, or else to anyone alive by lot.
 7. **Trade.** Every pair of agents on adjacent cells bargains once, as in ADR 5.
 8. **Breed.** In descending order of a seeded draw, each agent of fertile age holding more than one endowment of every good pairs with the eligible adjacent agent of the highest draw. Their child takes the free cell next to either of them with the most goods, by lot among equals; without one there is no birth. The parents pay the child's endowment, half each, the proposer the odd unit. The child takes each trait from either parent by a fair draw. Nobody has two children in a tick. There are no sexes. Newborns have no cash.
-9. **Exchange.** Auction sugar, then spice, against money among all agents and firms, as in ADR 6. Repeat until a round sells nothing or the configured number of rounds is reached.
+9. **Exchange.** Auction sugar, then spice, against money among all agents and firms, as in ADR 6. Firms that need the good as materials bid for it, as in ADR 18. Repeat until a round sells nothing or the configured number of rounds is reached.
 10. **Reckon.** Firms pay the bank and their owners, owners close firms, and the bank pays the public, as in ADR 10. Where people save, the bank first pays interest on deposits, and afterwards savers bring their deposits back to their share, as in ADR 16. Then new firms open, as in ADR 12.
 11. **Govern.** When the number of the new tick is a multiple of the period, hold any vote, assess taxes and pay transfers, as in ADR 7.
 12. **Audit.** Recount every account and reconcile each on its own. Transfers within an account, such as inheritance, barter and sales between agents, appear in no equation, so any leak in them breaks one.
@@ -26,11 +26,12 @@ Use contiguous row-major cells and living agents sorted by identity. Identities 
 | Account | Opening plus | equals closing plus |
 | --- | --- | --- |
 | land, per good | regrown | destroyed, harvested |
-| hands, per good | harvested, supplied, refunded | consumed, expired, staked |
-| firms' stocks, per good | produced | supplied, invested, refunded |
+| hands, per good | harvested, supplied, refunded, returned | consumed, expired, staked, delivered |
+| firms' stocks, per good | produced | supplied, invested, refunded, wholesale |
+| materials, per good | delivered, wholesale | used, returned |
 | capital | invested, staked | worn, scrapped |
-| agents' cash | transferred, wages, dividends, distributed, refunded, withdrawn | taxes, escheated, lost, takings, staked, deposited |
-| firms' cash | takings, lent, staked | wages, dividends, interest, repaid, refunded |
+| agents' cash | transferred, wages, dividends, distributed, refunded, withdrawn, purchases | taxes, escheated, lost, takings, staked, deposited |
+| firms' cash | takings, lent, staked | wages, dividends, interest, repaid, refunded, purchases |
 | treasury | taxes, escheated, issued | transferred |
 | the bank's vault | interest | distributed, covered, deposit interest |
 | deposits | deposited, deposit interest | withdrawn |
@@ -111,7 +112,7 @@ Each firm has one owner, first the founder with the same number. A firm keeps it
 
 ## ADR 10: a bank that creates money
 
-One bank lends to firms, and only to pay wages. As banks [do](https://www.bankofengland.co.uk/quarterly-bulletin/2014/q1/money-creation-in-the-modern-economy), it lends new money, and paying debt off destroys it, so money is no longer constant: everything held equals what was founded or issued, less what was lost, plus debt and the bank's deficit. The oracle checks this sum every tick in addition to the accounts.
+One bank lends to firms, and only to pay wages and, as in ADR 18, materials. As banks [do](https://www.bankofengland.co.uk/quarterly-bulletin/2014/q1/money-creation-in-the-modern-economy), it lends new money, and paying debt off destroys it, so money is no longer constant: everything held equals what was founded or issued, less what was lost, plus debt and the bank's deficit. The oracle checks this sum every tick in addition to the accounts.
 
 A firm can owe up to `collateral` of its capital at the last price. All loans together are limited to `leverage` times the bank's own money, and each firm may draw an equal part of what is left. Interest is rounded up and goes to the vault. A firm that cannot pay it is bankrupt: the bank takes its cash, writes the rest off, and an owner drawn by lot continues without debt. The capital stays, so a default destroys claims and no goods.
 
@@ -173,6 +174,9 @@ Every quantity in the engine is a whole number. A remainder never disappears: ea
 | a credit line, and a firm's part of what the bank can lend | one coin | down, for the bank |
 | interest | one coin | up, for the bank: any debt at a positive rate costs at least one coin |
 | a deposit | one coin | down, for the saver: the rest of their share stays in cash |
+| materials used | one unit | up, against the firm: a tick's output uses whole units, and the firm makes only what its materials cover |
+| what a unit adds | one coin | down: the materials in a unit are counted at the input's price, rounded down |
+| a bid for materials | one coin | down, for the firm |
 | interest on deposits | one coin | down, for the bank; when it falls short, equal shares of what is owed, rounded down, and the rest stays in the vault |
 | identities, ages, ticks | one | none |
 
@@ -214,3 +218,15 @@ A study gives an arm its changes in two ways. With a branch, an arm whose world 
 | full, 1,000,000 | 839,423 | 47 MB | 143 MB | 109 ms | 1,462 ms | 84% | 0%, 40%, 91% | 100% |
 
 State is the canonical snapshot; a page is 4,096 of its bytes, the unit a copy-on-write fork would share. A copy costs between a fourteenth of a tick and 1.6 ticks, so an arm that runs 100 ticks after its branch spends at most 1.6% of its time being copied. Copy-on-write by pages would save almost nothing: the branch that changed nothing still rewrites 84% to 100% of the pages in its first tick, because every cell regrows and every survivor eats. Where regrowth differs, only 17% to 24% of cells differ, but they are spread over almost every page. Sharing cell by cell would need an indirection in the scan that chooses cells, and agents differ almost entirely within ten ticks of a policy that reaches them. The branches therefore copy whole worlds. A copy holds two to three times the state, because it also copies buffers that every tick refills; leaving those out is the cheapest saving, and it is not built.
+
+## ADR 18: materials
+
+With `materials`, every unit a firm makes uses up that many basis points of a unit of the other good: the makers of sugar need spice, and the makers of spice need sugar. The two industries supply each other, as in an input–output table with fixed coefficients and no substitution, which needs a world with both goods. There are still only two goods. A third, made only by firms, would need every basket, preference, barter rule, and choice of a cell to count more goods, and would make the economy another one.
+
+The rate stays below one whole unit. Each industry must sell its unit for more than the materials in it, so with a whole unit or more sugar would have to cost more than spice and spice more than sugar, and neither could pay a wage: the table must satisfy the Hawkins–Simon condition. When an earlier draft counted materials in whole units, no firm employed anyone at tick 500 in any of six seeds.
+
+Firms buy materials at the auction for the good, from people and from the other industry's firms, at the same price as everyone. Each firm wants what it lacks to make in the next tick what its crew of this tick could, plus a tenth of the crew and at least one worker. It bids a tenth above the good's last price, but never more than what a unit of materials makes at the last price of its own product, for as many units as its cash and its credit line pay, and nothing while that is zero. What cash does not cover, the firm borrows as for wages in ADR 10. Without the loan, a firm that keeps the 5,000 of `industry.cash` could not buy one unit once prices passed that, and with a tenth of a unit in seed 101, one of those that tuned the materials study, no firm employed anyone at tick 11. At an equal price people come first, and firms take one unit each before the next of any. Firms pay no sales tax on materials, as purchases for production are exempt from most sales taxes.
+
+A firm makes no more than its materials allow, and bids for no worker whose output it could not make. Materials keep, and a firm replaces what it uses, so a worker is worth what their output adds at the last prices: the price of the product less its materials at the price of the input. A founder counts the materials the same way when asking whether a firm pays back, and a new firm starts without any. An owner who closes a firm gets its materials back. Investment ignores them.
+
+Because firms buy for the next tick, a firm can lack materials when its demand grows, and keep some it no longer needs when its demand shrinks; nobody sells materials back. A firm's need follows its crew, and its crew is limited by its materials, so a firm without a stock of them can add a tenth of its crew a tick, and at least one worker.

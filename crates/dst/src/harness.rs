@@ -64,8 +64,8 @@ impl Case {
             1 => cells,
             _ => random.within(1, cells),
         };
-        let industry =
-            (market.is_some() && random.below(4) > 0).then(|| Self::industry(agents, random));
+        let industry = (market.is_some() && random.below(4) > 0)
+            .then(|| Self::industry(agents, has_spice, random));
         let credit = (industry.is_some() && random.below(3) > 0).then(|| Self::credit(random));
         let config = Config {
             width,
@@ -95,8 +95,8 @@ impl Case {
         Self { config, shocks: Vec::new(), input: Value::Null }
     }
 
-    /// Draw firms, often poor or fragile ones.
-    fn industry(agents: u32, random: &mut Random) -> Industry {
+    /// Draw firms, often poor or fragile ones, and with two goods often firms that need materials.
+    fn industry(agents: u32, has_spice: bool, random: &mut Random) -> Industry {
         Industry {
             firms: random.within(1, agents.min(5)),
             cash: random.below(3) * random.below(200),
@@ -121,6 +121,11 @@ impl Case {
             },
             patience: if random.below(2) == 0 { 0 } else { random.within(1, 15) },
             entrants: random.within(1, 4),
+            materials: match random.below(4) {
+                0 if has_spice => random.within(1, 3_000),
+                1 if has_spice => random.within(1, Government::WHOLE - 1),
+                _ => 0,
+            },
         }
     }
 

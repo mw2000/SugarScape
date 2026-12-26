@@ -91,6 +91,8 @@ pub struct Money {
     pub takings: u64,
     /// Firms to their owners.
     pub dividends: u64,
+    /// Firms to agents, for materials: the part of revenue that is not between agents or firms.
+    pub purchases: u64,
     /// Founders to their new firms.
     pub staked: u64,
     /// Closing firms to their owners.
@@ -148,6 +150,14 @@ pub struct Flows {
     pub staked: Basket,
     /// Closing firms' goods to their owners. A transfer.
     pub refunded: Basket,
+    /// Agents to firms, as materials: a part of `sold`.
+    pub delivered: Basket,
+    /// Firms to firms, as materials: a part of `sold`.
+    pub wholesale: Basket,
+    /// Sink: materials used up in production.
+    pub used: Basket,
+    /// Closing firms' materials to their owners. A transfer.
+    pub returned: Basket,
     /// Sink: capital worn out.
     pub worn: u64,
     /// Sink: capital of closing firms.

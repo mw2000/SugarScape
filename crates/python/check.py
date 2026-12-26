@@ -59,7 +59,7 @@ ECONOMY = {
     "cash": 1000,
     "market": {"rounds": 3},
     "government": {"transfer": 100, "period": 5, "income_tax": [[0, 1000]]},
-    "industry": {"firms": 3, "cash": 0},
+    "industry": {"firms": 3, "cash": 0, "materials": 2000},
     "credit": {"reserve": 5000, "saving": 3000, "deposit_rate": 20},
 }
 FORAGING = {"width": 16, "height": 16, "agents": 40}
@@ -579,7 +579,7 @@ def command_line(program: str) -> None:
             *rows,
             "market = { rounds = 3 }",
             "government = { transfer = 100, period = 5, income_tax = [[0, 1000]] }",
-            "industry = { firms = 3, cash = 0 }",
+            "industry = { firms = 3, cash = 0, materials = 2000 }",
             "credit = { reserve = 5000, saving = 3000, deposit_rate = 20 }",
             '[[arms]]\nname = "only"\n',
         ]

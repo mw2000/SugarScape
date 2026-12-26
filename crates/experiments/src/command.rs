@@ -31,7 +31,7 @@ const USAGE: &str = "usage:
   sugarscape calibrate CALIBRATION.toml [--jobs N]          estimate settings from moments
   sugarscape inspect FILE.snapshot                          describe a saved state
   sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases]
-                     [--workload fixed|starving|renewing|full|saving | --full]
+                     [--workload fixed|starving|renewing|full|saving|materials | --full]
                                                             time one world, in default rules
                                                             (starving) or another workload
   sugarscape fork --agents N [--ticks N] [--workload W]   what copying a world costs, and how

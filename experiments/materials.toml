@@ -1,0 +1,61 @@
+# How much of the gains from firms depends on goods made of labor and capital alone? With
+# materials, every unit of sugar uses up part of a unit of spice, and every unit of spice part of a
+# unit of sugar, bought at the market from people and the other industry. Fixed firms and open
+# entry each run with no materials, a tenth, a fifth, and two fifths of a unit. The last pair
+# repeats entry with and without a fifth with founders of mixed ages, who have children until they
+# die. Settings were chosen on seeds 101 to 106.
+version = 1
+name = "materials"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+credit = { reserve = 1000000 }
+government = { transfer = 262144 }
+industry = { cash = 5000, firms = 20 }
+
+[[arms]]
+name = "fixed"
+
+[[arms]]
+name = "fixed-tenth"
+world = { industry = { cash = 5000, firms = 20, materials = 1000 } }
+
+[[arms]]
+name = "fixed-fifth"
+world = { industry = { cash = 5000, firms = 20, materials = 2000 } }
+
+[[arms]]
+name = "fixed-two-fifths"
+world = { industry = { cash = 5000, firms = 20, materials = 4000 } }
+
+[[arms]]
+name = "entry"
+world = { industry = { cash = 5000, firms = 20, patience = 50 } }
+
+[[arms]]
+name = "entry-tenth"
+world = { industry = { cash = 5000, firms = 20, patience = 50, materials = 1000 } }
+
+[[arms]]
+name = "entry-fifth"
+world = { industry = { cash = 5000, firms = 20, patience = 50, materials = 2000 } }
+
+[[arms]]
+name = "entry-two-fifths"
+world = { industry = { cash = 5000, firms = 20, patience = 50, materials = 4000 } }
+
+[[arms]]
+name = "entry-mixed"
+world = { mixed_ages = true, fertility = [12, 100], industry = { cash = 5000, firms = 20, patience = 50 } }
+
+[[arms]]
+name = "entry-fifth-mixed"
+world = { mixed_ages = true, fertility = [12, 100], industry = { cash = 5000, firms = 20, patience = 50, materials = 2000 } }

@@ -21,6 +21,8 @@ pub struct Oracle {
     pub(crate) prices: [u64; 2],
     /// Least wages of those who looked for work this tick, lowest first.
     pub(crate) seekers: Vec<u64>,
+    /// Workers of each firm this tick.
+    pub(crate) crews: Vec<u64>,
     /// Money founded or issued by the government, less money lost. Below zero once more is lost
     /// than that, because the bank creates money too.
     base: i128,
@@ -67,6 +69,7 @@ impl Oracle {
                 owner: Some(owner),
                 cash: industry.cash.into(),
                 stock: 0,
+                materials: 0,
                 capital: industry.capital.into(),
                 debt: 0,
                 ask: 0,
@@ -89,6 +92,7 @@ impl Oracle {
             bank,
             prices: [0; 2],
             seekers: Vec::new(),
+            crews: Vec::new(),
             base: base.into(),
             actions: BTreeMap::new(),
         };

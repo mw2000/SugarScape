@@ -583,6 +583,67 @@ are richer and better off. No world died out in any arm; the smallest had 1,623 
 the rules of the bank do and not how people save. A rate that responds to the bank's earnings, or
 savers who respond to the rate, may differ.
 
+## Materials: `materials.toml`
+
+**Question.** How much of what firms achieve in the earlier studies depends on goods made of labor
+and capital alone?
+
+**Expectation.** Materials cost firms what they use, so output net of materials and employment
+fall about in proportion to the share used up.
+
+**Design.** As in ADR 18, every unit of sugar uses up part of a unit of spice and every unit of
+spice part of a unit of sugar, bought at the market from people and from the other industry. Fixed
+firms and open entry, as in the competition study and under random ties, run with no materials, a
+tenth, a fifth, and two fifths of a unit. The last pair repeats entry with and without a fifth with
+founders of mixed ages who have children until they die. Output counts units made of both goods,
+before materials are used up. Fixed firms at tick 500, differences from no materials:
+
+| Outcome | None | A tenth | A fifth | Two fifths |
+| --- | ---: | ---: | ---: | ---: |
+| population | 2,094 | -273 ± 57 | -551 ± 56 | -789 ± 19 |
+| output | 1,450 | -366 ± 107 | -799 ± 155 | -1,448 ± 10 |
+| employed | 17.5% | -4.3 ± 1.3 | -9.5 ± 1.9 | -17.5 ± 0.2 |
+| median goods | 29.9 | -0.8 ± 0.3 | -1.5 ± 0.3 | -2.6 ± 0.4 |
+| mean welfare | 22.1 | -3.0 ± 0.6 | -5.7 ± 0.7 | -8.2 ± 0.4 |
+| Gini of goods | 0.498 | -0.048 ± 0.015 | -0.111 ± 0.018 | -0.179 ± 0.010 |
+
+With entry, the industry is small until it takes off, so the table compares it at two ticks:
+
+| Outcome | Tick | None | A tenth | A fifth | Two fifths |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| firms | 250 | 290 | -25 ± 13 | -109 ± 19 | -265 ± 14 |
+| employed | 250 | 61.0% | -8.2 ± 2.4 | -21.0 ± 4.4 | -58.3 ± 1.3 |
+| median goods | 250 | 79.0 | -22.9 ± 4.7 | -41.0 ± 4.2 | -51.3 ± 4.0 |
+| firms | 500 | 790 | -25 ± 13 | -116 ± 19 | -752 ± 18 |
+| employed | 500 | 77.3% | -4.6 ± 1.5 | -4.2 ± 1.7 | -71.7 ± 1.8 |
+| output | 500 | 14,440 | -815 ± 204 | -1,503 ± 261 | -13,785 ± 214 |
+| median goods | 500 | 284 | -76 ± 10 | -138 ± 11 | -256 ± 12 |
+| mean welfare | 500 | 242 | -65 ± 5 | -122 ± 6 | -227 ± 6 |
+| population | 500 | 2,490 | -21 ± 11 | -60 ± 21 | -1,050 ± 50 |
+
+**Result.** Losses grow faster than the share used up. With fixed firms a tenth of a unit costs a
+quarter of all jobs and output, and two fifths end nearly all work: at tick 500 no world in that
+arm employed more than 3 people. With entry a tenth costs 27% of the median at tick 500 and a fifth
+49%, and with two fifths the industry does not take off: 38 firms on average at tick 500, and at
+most 108. Net of what they use up, firms with entry make 18% less
+with a tenth (11,831 units against 14,440) and 32% less with a fifth. Why a tenth of the cost
+loses a quarter of the jobs was not traced; that what a unit adds must still pay a wage above what
+people can harvest themselves would explain a threshold, but this was not measured.
+
+With founders of mixed ages a fifth costs more than with newborn founders: at tick 500 35 points
+of employment (± 12, on 73%) and 278 of the median (± 23, on 365), against 4 points and 138.
+At tick 250 it costs 48 points (± 5, on 62%), so here too the industry takes off later.
+
+No world died out in any arm; the smallest at the end had 1,235 people. Materials deepen the
+fall of the first generation, though: over all seeds, the smallest population at any tick was 136
+in both arms without materials and newborn founders and 119 with mixed ones, and between 36 and 70
+in every arm with materials.
+
+**How far to trust it.** Each good uses the other at a fixed rate with no substitute, and firms
+buy one tick ahead for a tenth more workers, so a firm without materials grows slowly. The bid,
+a tenth above the last price, was chosen and not calibrated. With only two goods each industry is
+the other's supplier, a loop that real input–output tables dilute over many goods.
+
 ## A learned forager: `crates/python/examples/forage.py`
 
 **Question.** Can reinforcement learning match the built-in rule for moving?

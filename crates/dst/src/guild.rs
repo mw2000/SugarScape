@@ -24,25 +24,25 @@ impl Oracle {
         let is_open = |number: &u32| self.firms[*number as usize].owner.is_some();
         let numbers = 0..u32::try_from(self.firms.len()).expect("few firms");
         let open: Vec<u32> = numbers.filter(is_open).collect();
-        let owed: u64 = self.firms.iter().map(|firm| firm.debt).sum();
         let mut bids = BTreeMap::new();
         for &number in &open {
             let firm = self.firms[number as usize];
             let price = self.prices[self.product(number as usize)];
-            let credit = self.config.credit.map_or(0, |credit| {
-                let supported = self.bank.vault.min(credit.reserve.into());
-                let supported = supported * u64::from(credit.leverage);
-                let room = supported.saturating_sub(owed) / open.len() as u64;
-                let pledge = u128::from(firm.capital * price) * u128::from(credit.collateral);
-                let pledge = u64::try_from(pledge / 10_000).expect("small worlds");
-                room.min(pledge.saturating_sub(firm.debt))
-            });
+            let credit = self.borrowable(number as usize);
+            // Output beyond what the materials make is worth nothing.
+            let cap = match industry.materials {
+                0 => u128::MAX,
+                rate => u128::from(firm.materials) * 10_000 / u128::from(rate) * 100_000_000,
+            };
+            // A unit's worth to the firm is what is left of its price once its materials are paid.
+            let input = self.prices[self.goods.len() - 1 - self.product(number as usize)];
+            let added = price.saturating_sub(input * u64::from(industry.materials) / 10_000);
             let mut offers: Vec<u64> = Vec::new();
             // One more than there are, because a firm left wanting someone raises the wage.
             for crew in 1..=asks.len() as u64 + 1 {
                 let [with, without] =
-                    [crew, crew - 1].map(|crew| self.output(industry, crew, firm.capital));
-                let worth = u128::from(price) * (with - without) / 100_000_000;
+                    [crew, crew - 1].map(|crew| self.output(industry, crew, firm.capital).min(cap));
+                let worth = u128::from(added) * (with - without) / 100_000_000;
                 let worth = u64::try_from(worth).expect("small worlds");
                 offers.push(worth.min((firm.cash + credit) / crew));
                 let lowest = offers.iter().copied().min().expect("an offer");
@@ -73,6 +73,7 @@ impl Oracle {
                 assert!(employed.insert(id), "two jobs");
             }
         }
+        self.crews.clone_from(&crews);
         for (number, crew) in crews.into_iter().enumerate() {
             self.make(industry, number, crew, flows);
         }
@@ -105,7 +106,7 @@ impl Oracle {
     }
 
     /// Output in parts of a hundred-millionth, as the largest number whose square fits.
-    fn output(&self, industry: Industry, crew: u64, capital: u64) -> u128 {
+    pub(crate) fn output(&self, industry: Industry, crew: u64, capital: u64) -> u128 {
         let root = |square: u128| {
             let (mut low, mut high) = (0_u128, 1 << 60);
             while high - low > 1 {
@@ -121,11 +122,35 @@ impl Oracle {
         root(root(u128::from(capital) * 100_000_000) * work * productivity * productivity)
     }
 
+    /// What an open firm can still borrow: its equal part of the loans the bank's money supports
+    /// that nobody owes yet, and no more than its pledged capital at its last price.
+    pub(crate) fn borrowable(&self, number: usize) -> u64 {
+        let Some(credit) = self.config.credit else { return 0 };
+        let open = self.firms.iter().filter(|firm| firm.owner.is_some()).count() as u64;
+        let owed: u64 = self.firms.iter().map(|firm| firm.debt).sum();
+        let supported = self.bank.vault.min(credit.reserve.into()) * u64::from(credit.leverage);
+        let room = supported.saturating_sub(owed) / open;
+        let firm = self.firms[number];
+        let price = self.prices[self.product(number)];
+        let pledge = u128::from(firm.capital * price) * u128::from(credit.collateral);
+        let pledge = u64::try_from(pledge / 10_000).expect("small worlds");
+        room.min(pledge.saturating_sub(firm.debt))
+    }
+
     fn make(&mut self, industry: Industry, number: usize, crew: u64, flows: &mut Flows) {
         let good = self.product(number);
         let mut firm = self.firms[number];
         let made = self.output(industry, crew, firm.capital) / 100_000_000;
-        let made = u64::try_from(made).expect("small worlds");
+        let mut made = u64::try_from(made).expect("small worlds");
+        if industry.materials > 0 {
+            // Each unit uses up part of a unit of materials, and the firm loses any part left.
+            let needed = |made: u64| (made * u64::from(industry.materials)).div_ceil(10_000);
+            while needed(made) > firm.materials {
+                made -= 1;
+            }
+            firm.materials -= needed(made);
+            flows.used[1 - good] += needed(made);
+        }
         flows.produced[good] += made;
         firm.stock += made;
         let left = firm.capital - Self::percent(firm.capital, industry.depreciation);
@@ -280,17 +305,29 @@ impl Oracle {
         owner.wealth[good] += firm.stock;
         flows.money.refunded += firm.cash;
         flows.refunded[good] += firm.stock;
+        if firm.materials > 0 {
+            owner.wealth[1 - good] += firm.materials;
+            flows.returned[1 - good] += firm.materials;
+        }
         flows.scrapped += firm.capital;
         flows.closed += 1;
-        self.firms[number] =
-            Firm { owner: None, cash: 0, stock: 0, capital: 0, debt: 0, ask: 0, idle: 0 };
+        self.firms[number] = Firm {
+            owner: None,
+            cash: 0,
+            stock: 0,
+            materials: 0,
+            capital: 0,
+            debt: 0,
+            ask: 0,
+            idle: 0,
+        };
     }
 
     /// Let people open firms for each good if one promises to return its capital in time.
     pub(crate) fn launch(&mut self, industry: Industry, engine: &Simulation, flows: &mut Flows) {
         for good in self.goods.clone() {
             let price = self.prices[good];
-            if industry.patience == 0 || price == 0 || !self.promises(industry, price, flows) {
+            if industry.patience == 0 || price == 0 || !self.promises(industry, good, flows) {
                 continue;
             }
             let capital = u64::from(industry.capital);
@@ -320,8 +357,16 @@ impl Oracle {
                 flows.money.staked += u64::from(industry.cash);
                 flows.staked[good] += capital;
                 flows.founded += 1;
-                let closed =
-                    Firm { owner: None, cash: 0, stock: 0, capital: 0, debt: 0, ask: 0, idle: 0 };
+                let closed = Firm {
+                    owner: None,
+                    cash: 0,
+                    stock: 0,
+                    materials: 0,
+                    capital: 0,
+                    debt: 0,
+                    ask: 0,
+                    idle: 0,
+                };
                 while self.firms.len() <= number {
                     self.firms.push(closed);
                 }
@@ -333,7 +378,12 @@ impl Oracle {
 
     /// Whether the profit of the best affordable crew, over an owner's patience, covers what a
     /// new firm's capital costs. Counted in hundred-millionths of money.
-    fn promises(&self, industry: Industry, price: u64, flows: &Flows) -> bool {
+    fn promises(&self, industry: Industry, good: usize, flows: &Flows) -> bool {
+        let price = self.prices[good];
+        // What a unit adds once its materials are paid for at their last price.
+        let input = self.prices[self.goods.len() - 1 - good];
+        let materials = input * u64::from(industry.materials) / 10_000;
+        let added = price.saturating_sub(materials);
         // Without a wage, whoever looked for work and asked least would set it.
         let wage = if flows.employed > 0 {
             flows.money.wages / u64::from(flows.employed)
@@ -341,9 +391,9 @@ impl Oracle {
             self.seekers.first().copied().unwrap_or(0)
         };
         let capital = u64::from(industry.capital);
-        let value = |crew: u64| u128::from(price) * self.output(industry, crew, capital);
+        let value = |crew: u64| u128::from(added) * self.output(industry, crew, capital);
         let is_worth = |&crew: &u64| {
-            let gain = u128::from(price)
+            let gain = u128::from(added)
                 * (self.output(industry, crew, capital) - self.output(industry, crew - 1, capital));
             gain >= u128::from(wage) * 100_000_000 && crew * wage <= industry.cash.into()
         };

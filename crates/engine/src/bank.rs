@@ -105,6 +105,13 @@ impl Agent {
 }
 
 impl Simulation {
+    /// Every open firm's equal part of what the bank can still lend.
+    pub(crate) fn room(&self, credit: Credit) -> u64 {
+        let loans = self.firms.iter().map(|firm| firm.debt).sum::<u64>();
+        let room = self.bank.capacity(credit).saturating_sub(loans);
+        room.checked_div(self.turns.len() as u64).unwrap_or(0)
+    }
+
     /// Firms pay interest, then debt, then their owners. The bank pays interest on deposits, then
     /// the public, and savers bring their deposits to their share of their money.
     ///
@@ -202,7 +209,8 @@ impl Simulation {
     }
 
     /// Close a firm whose owner has lost patience. Cash goes to the bank as far as the firm is in
-    /// debt. The owner gets the rest and the unsold goods; the capital is of no use to anyone.
+    /// debt. The owner gets the rest, the unsold goods, and the materials; the capital is of no use
+    /// to anyone.
     fn close(&mut self, number: usize, industry: Industry, flows: &mut Flows) {
         let firm = &mut self.firms[number];
         if industry.patience == 0 || firm.idle < industry.patience {
@@ -212,15 +220,18 @@ impl Simulation {
             flows.bankruptcies += 1;
         }
         self.bank.write_off(firm, &mut flows.money);
-        let Firm { owner, cash, stock, capital, .. } = std::mem::take(firm);
+        let Firm { owner, cash, stock, materials, capital, .. } = std::mem::take(firm);
         let owner = owner.expect("an open firm has an owner");
         let slot = self.agents.binary_search_by_key(&owner, |agent| agent.id);
         let owner = &mut self.agents[slot.expect("owners are alive")];
-        let good = number % self.config.goods();
+        let goods = self.config.goods();
+        let (good, input) = (number % goods, (number + 1) % goods);
         owner.cash += cash;
         owner.wealth[good] += stock;
+        owner.wealth[input] += materials;
         flows.money.refunded += cash;
         flows.refunded[good] += stock;
+        flows.returned[input] += materials;
         flows.scrapped += capital;
         flows.closed += 1;
     }

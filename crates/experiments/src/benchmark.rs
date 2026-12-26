@@ -29,6 +29,9 @@ pub(crate) enum Workload {
     /// Schelling's model, as in Mesa's example: four in five cells taken, and people move to any
     /// empty cell unless two in five of their neighbors are like them. Not the economy.
     Segregation,
+    /// `Full`, with firms that use up a fifth of a unit of the other good for each unit they
+    /// make. Not part of the suite.
+    Materials,
 }
 
 impl Workload {
@@ -43,6 +46,7 @@ impl Workload {
             Self::Full => "full",
             Self::Saving => "saving",
             Self::Segregation => "segregation",
+            Self::Materials => "materials",
         }
     }
 
@@ -57,7 +61,7 @@ impl Workload {
                 config.fertility = Some([12, 50]);
                 config.inheritance = true;
             }
-            Self::Full | Self::Saving => {
+            Self::Full | Self::Saving | Self::Materials => {
                 config.spice = Some(config.metabolism);
                 config.trade = 16;
                 config.lifespan = [60, 100];
@@ -72,6 +76,7 @@ impl Workload {
                 });
                 config.industry = Some(Industry {
                     firms: (agents / 50).clamp(1, Config::FIRMS_MAX),
+                    materials: if self == Self::Materials { 2_000 } else { 0 },
                     ..Industry::default()
                 });
                 let credit = Credit::default();
@@ -91,7 +96,7 @@ impl FromStr for Workload {
     type Err = Error;
 
     fn from_str(name: &str) -> Result<Self, Error> {
-        let mut known = Self::ALL.into_iter().chain([Self::Saving]);
+        let mut known = Self::ALL.into_iter().chain([Self::Saving, Self::Materials]);
         let found = known.find(|workload| workload.name() == name);
         found.ok_or_else(|| format!("unknown workload {name}").into())
     }

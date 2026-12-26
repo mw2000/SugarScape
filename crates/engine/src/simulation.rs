@@ -40,6 +40,7 @@ struct Ledger {
     land: Basket,
     hands: Basket,
     stocks: Basket,
+    materials: Basket,
     capital: u64,
     /// Money of agents, then of firms.
     cash: [u64; 2],
@@ -631,11 +632,13 @@ impl Simulation {
                 opening.hands[good]
                     + flows.harvested[good]
                     + flows.supplied[good]
-                    + flows.refunded[good],
+                    + flows.refunded[good]
+                    + flows.returned[good],
                 closing.hands[good]
                     + flows.consumed[good]
                     + flows.expired[good]
-                    + flows.staked[good],
+                    + flows.staked[good]
+                    + flows.delivered[good],
                 "hands do not reconcile for good {good}: {flows:?}"
             );
             assert_eq!(
@@ -643,8 +646,14 @@ impl Simulation {
                 closing.stocks[good]
                     + flows.supplied[good]
                     + flows.invested[good]
-                    + flows.refunded[good],
+                    + flows.refunded[good]
+                    + flows.wholesale[good],
                 "firms' stocks do not reconcile for good {good}: {flows:?}"
+            );
+            assert_eq!(
+                opening.materials[good] + flows.delivered[good] + flows.wholesale[good],
+                closing.materials[good] + flows.used[good] + flows.returned[good],
+                "materials do not reconcile for good {good}: {flows:?}"
             );
         }
         let duties = money.sales_tax + money.income_tax + money.wealth_tax + money.estate_tax;
@@ -658,7 +667,12 @@ impl Simulation {
             ),
             (
                 "cash",
-                opening.cash[0] + money.transferred + earned + money.refunded + money.withdrawn,
+                opening.cash[0]
+                    + money.transferred
+                    + earned
+                    + money.refunded
+                    + money.withdrawn
+                    + money.purchases,
                 closing.cash[0]
                     + receipts
                     + money.lost
@@ -679,7 +693,8 @@ impl Simulation {
                     + money.dividends
                     + money.interest
                     + money.repaid
-                    + money.refunded,
+                    + money.refunded
+                    + money.purchases,
             ),
             (
                 "the vault",
@@ -718,8 +733,10 @@ impl Simulation {
             ledger.cash[0] += agent.cash;
             ledger.deposits += agent.deposit;
         }
+        let goods = self.config.goods();
         for (number, firm) in self.firms.iter().enumerate() {
-            ledger.stocks[number % self.config.goods()] += firm.stock;
+            ledger.stocks[number % goods] += firm.stock;
+            ledger.materials[(number + 1) % goods] += firm.materials;
             ledger.capital += firm.capital;
             ledger.cash[1] += firm.cash;
             ledger.debt += firm.debt;
