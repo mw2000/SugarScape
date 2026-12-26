@@ -42,15 +42,25 @@ This differs from sequential activation and random replacement in [NetLogo](http
 
 The engine owns no clock, files, threads or subscriber. A counter mixer keyed by seed, tick, identity and purpose isolates terrain, placement, traits and conflict draws, so changing the range of one trait leaves every other draw alone. See [Random123](https://www.thesalmons.org/john/random123/) for the design principle; our mixer is not a validated independent-stream generator. Only mixing wraps. Scalar integer transitions define the reference; floating-point statistics never feed back. The CLI owns experiment scheduling, persistence and diagnostics. Compare canonical snapshots on the same model version and locked toolchain on 64-bit little-endian hosts. No promise of cross-version file compatibility or bit-identical floating-point analysis across platforms.
 
-## ADR 3: parallelize replications, not worlds
+## ADR 3: parallelize replications first
 
-Workers take whole seeds and share nothing mutable but a counter, so the number of workers cannot affect a result. One world stays single-threaded until a parallel version reproduces its histories.
+Workers take whole seeds and share nothing mutable but a counter, so the number of workers cannot affect a result. Studies use only this, because separate worlds never wait for each other.
+
+One large world can also use threads. The engine starts none; `act` takes a `Workers`, through which the caller lends them. Only work that reads one image of the world is shared: choosing cells, computing the least acceptable wages, and pricing orders. The parts are joined in order, so neither the number of threads nor their timing can reach a result. Everything that changes the world, from claims to the audit, stays on one thread, and that share limits the gain. DST runs a second engine that cuts the work into one to seven parts and finishes the last part first, and E2E compares fingerprints from one thread and three.
 
 A branched study simulates each seed's common past once and restores every arm from the same snapshot. Replay always starts from tick zero, which also checks that restoring changed nothing.
 
 ## ADR 4: measure the kernel separately
 
 Use locked release builds. Report actual live agent steps, grid density, latency quantiles, resident memory and CPU time. Separate setup, stepping, snapshot and replay; vary population at fixed density. Trace phase spans separately because instrumentation perturbs timing. Never extrapolate a GPU or parallel result from scalar measurements.
+
+What the measurements decided, on the machine described in the README:
+
+- **Layout.** Goods and occupancy lie in separate arrays. Before agents choose, each good is copied into a layer that shows nothing under an agent, so looking at a cell reads one small number. Holding both goods of a cell side by side instead gave no gain with one good.
+- **Auctions.** An agent's prices change only when it trades, so a round renews only those of the last traders and sorts only orders that can matter.
+- **SIMD.** The score of a cell in a world with one good is a single integer, compared without branches. Compiling for the native processor, AVX-512 included, gained 4 to 13% in one trial, close to the noise, so the build stays portable. There is no code with explicit vector instructions.
+- **GPU.** None was available, so none was measured, and none is built. At a million founders choosing cells takes 65% of a tick, so a device that did it in no time would make a tick at most 2.9 times as fast, before any transfer; four threads already make it 1.9 times as fast. With every mechanism on, the same phase takes 16%. A GPU would need claims, harvests, and the audit on the device too.
+- **Not tried.** Sparse grids, NUMA placement, and event-driven ticks. The benchmarks have four cells per founder and one memory node, where none of these is likely to matter.
 
 ## ADR 5: barter in whole units
 

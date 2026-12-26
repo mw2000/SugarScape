@@ -1,6 +1,6 @@
 use serde_json::json;
 use sugarscape_dst::{Case, Random};
-use sugarscape_engine::{Action, Config, Franchise, Government, Origin, Simulation, Vote};
+use sugarscape_engine::{Action, Alone, Config, Franchise, Government, Origin, Simulation, Vote};
 use sugarscape_experiments::Experiment;
 
 /// Inputs that arrive from outside the program.
@@ -339,7 +339,7 @@ impl Targets {
         for _ in 0..4 {
             let actions: Vec<_> = simulation.agents().iter().map(|_| Self::act(random)).collect();
             let before = simulation.fingerprint();
-            if simulation.act(0, &actions).is_ok() {
+            if simulation.act(0, &actions, &Alone).is_ok() {
                 Self::is_possible(simulation);
             } else {
                 assert_eq!(simulation.fingerprint(), before, "a refused tick left a trace");

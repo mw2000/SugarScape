@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use tracing::instrument;
 
 use crate::draws::{Draws, Purpose};
-use crate::{Action, Config, Flows, Government, Simulation};
+use crate::workers::split;
+use crate::{Action, Config, Flows, Government, Simulation, Workers};
 
 /// Firms that turn labor and capital into goods. Rates are in basis points.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -111,7 +112,13 @@ impl Simulation {
     /// Workers ask for what the harvest they give up is worth to them. Firms bid the value of
     /// what each further worker adds, as far as cash and credit reach. Everyone gets one wage.
     #[instrument(level = "trace", skip_all)]
-    pub(crate) fn employ(&mut self, industry: Industry, actions: &[Action], flows: &mut Flows) {
+    pub(crate) fn employ(
+        &mut self,
+        industry: Industry,
+        actions: &[Action],
+        workers: &dyn Workers,
+        flows: &mut Flows,
+    ) {
         self.rank(Purpose::Labor);
         let draws = Draws(self.config.seed);
         self.turns.clear();
@@ -119,38 +126,41 @@ impl Simulation {
         self.turns.sort_unstable_by_key(|&firm| {
             Reverse((draws.value(Purpose::Industry, self.tick, firm), firm))
         });
+        self.number();
         let mut asks = std::mem::take(&mut self.asks);
         asks.clear();
-        asks.extend(self.order.iter().filter_map(|&(_, slot)| {
-            let action = actions.get(slot as usize).copied().unwrap_or_default();
-            Some((self.reservation_wage(slot as usize, action)?, slot))
-        }));
-        asks.sort_by_key(|&(wage, _)| wage);
+        let parts = split(workers, self.agents.len(), |slots| {
+            let ask = |slot: usize| {
+                let action = actions.get(slot).copied().unwrap_or_default();
+                Some((self.reservation_wage(slot, action)?, self.ranks[slot]))
+            };
+            slots.filter_map(ask).collect::<Vec<_>>()
+        });
+        parts.for_each(|part| asks.extend(part));
+        asks.sort_unstable();
         self.asks = asks;
         self.bid_for_labor(industry);
 
-        let Self { agents, firms, bids, asks, employed, crews, .. } = self;
+        let Self { agents, firms, order, bids, asks, matches, employed, crews, .. } = self;
         employed.clear();
         employed.resize(agents.len(), false);
         crews.clear();
         crews.resize(firms.len(), 0);
-        let matched = bids.iter().zip(asks.iter()).take_while(|(bid, ask)| bid.0 >= ask.0).count();
-        if matched > 0 {
-            let wage = Self::clearing_price(bids, asks, matched);
-            for (&(_, firm), &(_, slot)) in bids.iter().zip(asks.iter()).take(matched) {
-                crews[firm as usize] += 1;
-                let firm = &mut firms[firm as usize];
-                let loan = wage.saturating_sub(firm.cash);
-                firm.debt += loan;
-                firm.cash = firm.cash + loan - wage;
-                flows.money.lent += loan;
-                let worker = &mut agents[slot as usize];
-                worker.earn(wage, self.config.government.is_some());
-                employed[slot as usize] = true;
-                self.proposals[slot as usize] = worker.position;
-                flows.money.wages += wage;
-                flows.employed += 1;
-            }
+        let wage = Self::cross(bids.iter().copied(), asks.iter().copied(), matches).unwrap_or(0);
+        for &((_, firm), (_, rank)) in matches.iter() {
+            crews[firm as usize] += 1;
+            let firm = &mut firms[firm as usize];
+            let loan = wage.saturating_sub(firm.cash);
+            firm.debt += loan;
+            firm.cash = firm.cash + loan - wage;
+            flows.money.lent += loan;
+            let slot = order[rank as usize].1 as usize;
+            let worker = &mut agents[slot];
+            worker.earn(wage, self.config.government.is_some());
+            employed[slot] = true;
+            self.proposals[slot] = worker.position;
+            flows.money.wages += wage;
+            flows.employed += 1;
         }
         self.produce(industry, flows);
     }

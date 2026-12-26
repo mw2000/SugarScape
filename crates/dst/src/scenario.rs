@@ -1,8 +1,21 @@
 use std::collections::BTreeMap;
 
-use sugarscape_engine::{Action, Config, Franchise, Government, Simulation, Vote};
+use sugarscape_engine::{Action, Alone, Config, Franchise, Government, Simulation, Vote, Workers};
 
 use crate::{Case, Oracle, Random};
+
+/// Workers that never help, but take the parts in the least convenient order.
+struct Shards(usize);
+
+impl Workers for Shards {
+    fn parts(&self, _: usize) -> usize {
+        self.0
+    }
+
+    fn run(&self, parts: usize, work: &(dyn Fn(usize) + Sync)) {
+        (0..parts).rev().for_each(work);
+    }
+}
 
 /// One full life of a world.
 #[derive(Debug)]
@@ -43,10 +56,13 @@ impl Scenario {
             }
 
             let expected = oracle.step(shock, &actions, &simulation);
-            let flows = simulation.act(shock, &actions).expect("legal actions");
+            let flows = simulation.act(shock, &actions, &Alone).expect("legal actions");
             assert_eq!(flows, expected, "flows at tick {tick}");
             oracle.compare(&simulation);
-            assert_eq!(resumed.act(shock, &actions), Ok(flows), "resumed flows at tick {tick}");
+            // The second engine also cuts its work into parts, and finishes the last part first.
+            let shards = Shards(random.within(1, 7) as usize);
+            let resumed_flows = resumed.act(shock, &actions, &shards);
+            assert_eq!(resumed_flows, Ok(flows), "resumed flows at tick {tick}");
             assert_eq!(resumed.fingerprint(), simulation.fingerprint(), "resumed state at {tick}");
         }
 
@@ -163,7 +179,7 @@ impl Scenario {
                 actions[slot].markup = Some(if trades { Action::MARKUP_MAX + 1 } else { 0 });
             }
         }
-        assert!(simulation.act(0, &actions).is_err(), "an impossible action passed");
+        assert!(simulation.act(0, &actions, &Alone).is_err(), "an impossible action passed");
         assert_eq!(simulation.snapshot(), before, "a refused action changed the state");
     }
 }

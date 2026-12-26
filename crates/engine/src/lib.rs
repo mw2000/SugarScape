@@ -38,3 +38,6 @@ mod snapshot;
 mod terrain;
 
 mod treasury;
+
+mod workers;
+pub use workers::{Alone, Workers};

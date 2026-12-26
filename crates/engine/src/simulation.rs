@@ -4,8 +4,10 @@ use tracing::{Span, field, info, instrument};
 
 use crate::draws::{Draws, Purpose};
 use crate::family::Estate;
+use crate::market::{Book, Order};
 use crate::terrain::Terrain;
-use crate::{Action, Agent, Bank, Basket, Config, Error, Firm, Flows};
+use crate::workers::split;
+use crate::{Action, Agent, Alone, Bank, Basket, Config, Error, Firm, Flows, Workers};
 
 /// Nobody stands on the cell and nobody has claimed it.
 pub(crate) const VACANT: u32 = u32::MAX;
@@ -14,7 +16,7 @@ pub(crate) const OCCUPIED: u32 = u32::MAX - 1;
 
 /// Every stock of goods, capital, money, and debt, by who holds it.
 #[derive(Clone, Copy, Debug, Default)]
-struct Books {
+struct Ledger {
     land: Basket,
     hands: Basket,
     stocks: Basket,
@@ -40,12 +42,19 @@ pub struct Simulation {
     pub(crate) agents: Vec<Agent>,
     /// Per cell: `VACANT`, `OCCUPIED`, or within a step the slot of a claimant or occupant.
     pub(crate) sites: Vec<u32>,
+    /// Per good and cell: the units an agent can come for, while agents choose. Cells under an
+    /// agent show none, and home is always at least as good as a farther cell without units.
+    pub(crate) view: [Vec<u32>; 2],
     /// Per agent slot: the cell proposed this tick.
     pub(crate) proposals: Vec<u32>,
-    /// Highest price and slot of every buyer, best first, during an auction.
-    pub(crate) bids: Vec<(u64, u32)>,
-    /// Lowest price and slot of every seller, best first, during an auction.
-    pub(crate) asks: Vec<(u64, u32)>,
+    /// Wage and firm of every bid for a worker, best first.
+    pub(crate) bids: Vec<Order>,
+    /// Least wage and rank of everyone looking for work, best first.
+    pub(crate) asks: Vec<Order>,
+    /// Orders for each good.
+    pub(crate) books: [Book; 2],
+    /// Bids with the asks they meet, in an auction.
+    pub(crate) matches: Vec<(Order, Order)>,
     /// This tick's actions with their agents, sorted by identity.
     pub(crate) wishes: Vec<(u32, Action)>,
     /// Per agent slot: weight of money and markup during the auctions.
@@ -68,10 +77,12 @@ pub struct Simulation {
     pub(crate) estates: Vec<Estate>,
     /// Draw and slot of every agent, highest first, while neighbors deal with each other.
     pub(crate) order: Vec<(u64, u32)>,
+    /// Per agent slot: its place in `order`, as of the last call to `number`.
+    pub(crate) ranks: Vec<u32>,
     /// Per agent slot: whether the agent became a parent this tick.
     pub(crate) mated: Vec<bool>,
     /// As of the last audit.
-    books: Books,
+    ledger: Ledger,
 }
 
 impl Simulation {
@@ -144,8 +155,11 @@ impl Simulation {
             capacities,
             agents,
             sites,
+            view: Default::default(),
             bids: Vec::new(),
             asks: Vec::new(),
+            books: Default::default(),
+            matches: Vec::new(),
             wishes: Vec::new(),
             terms: Vec::new(),
             treasury,
@@ -157,10 +171,11 @@ impl Simulation {
             employed: Vec::new(),
             estates: Vec::new(),
             order: Vec::new(),
+            ranks: Vec::new(),
             mated: Vec::new(),
-            books: Books::default(),
+            ledger: Ledger::default(),
         };
-        simulation.books = simulation.count();
+        simulation.ledger = simulation.count();
         simulation
     }
 
@@ -233,11 +248,11 @@ impl Simulation {
     /// Refuses a shock above the peak capacity, a tick past `Config::TICKS_MAX`, and a tick
     /// that could run out of identities.
     pub fn step(&mut self, shock: u32) -> Result<Flows, Error> {
-        self.act(shock, &[])
+        self.act(shock, &[], &Alone)
     }
 
     /// Advance one tick with one action per living agent, in the order of `agents`. No actions
-    /// at all leave everyone to the built-in rule.
+    /// at all leave everyone to the built-in rule. The workers share what can be done at once.
     ///
     /// # Errors
     ///
@@ -245,7 +260,7 @@ impl Simulation {
     #[instrument(
         name = "step",
         level = "debug",
-        skip(self, actions),
+        skip(self, actions, workers),
         fields(
             tick = self.tick,
             population = self.agents.len(),
@@ -254,7 +269,12 @@ impl Simulation {
             deals = field::Empty,
         )
     )]
-    pub fn act(&mut self, shock: u32, actions: &[Action]) -> Result<Flows, Error> {
+    pub fn act(
+        &mut self,
+        shock: u32,
+        actions: &[Action],
+        workers: &dyn Workers,
+    ) -> Result<Flows, Error> {
         if shock > self.config.capacity {
             return Err(Error::Step("shock exceeds the peak capacity"));
         }
@@ -270,10 +290,10 @@ impl Simulation {
         let next = self.tick + 1;
         let mut flows = Flows::default();
         self.renew(shock, &mut flows);
-        self.propose(actions);
+        self.propose(actions, workers);
         // Without people, firms stand still.
         if let Some(industry) = self.config.industry.filter(|_| !self.agents.is_empty()) {
-            self.employ(industry, actions, &mut flows);
+            self.employ(industry, actions, workers, &mut flows);
         }
         self.claim();
         self.settle(next, &mut flows);
@@ -288,7 +308,7 @@ impl Simulation {
             self.meet(next, &mut flows);
         }
         if let Some(market) = self.config.market {
-            self.exchange(market, &mut flows);
+            self.exchange(market, workers, &mut flows);
             self.treasury += flows.money.sales_tax;
         }
         if let Some(industry) = self.config.industry.filter(|_| !self.agents.is_empty()) {
@@ -325,25 +345,65 @@ impl Simulation {
 
     /// Everyone without a path chooses from the same image of the world.
     #[instrument(level = "trace", skip_all)]
-    fn propose(&mut self, actions: &[Action]) {
-        self.proposals.clear();
-        for (slot, agent) in (0_u32..).zip(&self.agents) {
-            let path = actions.get(slot as usize).and_then(|action| action.path);
-            let target = if let Some(path) = path {
-                self.destination(agent, path).expect("checked before the tick")
-            } else if self.config.spice.is_none() {
-                self.best_site(agent, |site| self.land[0][site])
-            } else {
-                // A unit is worth its metabolism over the stock: the marginal rate of substitution.
-                let [sugar, spice] = [0, 1].map(|good| {
-                    u128::from(agent.metabolism[good]) * u128::from(agent.wealth[1 - good])
-                });
-                self.best_site(agent, |site| {
-                    sugar * u128::from(self.land[0][site]) + spice * u128::from(self.land[1][site])
-                })
-            };
-            self.proposals.push(target);
+    fn propose(&mut self, actions: &[Action], workers: &dyn Workers) {
+        for (view, land) in self.view.iter_mut().zip(&self.land) {
+            let cells = self.sites.iter().zip(land);
+            view.clear();
+            view.extend(cells.map(|(&site, &units)| if site == OCCUPIED { 0 } else { units }));
         }
+        let mut proposals = std::mem::take(&mut self.proposals);
+        proposals.clear();
+        let parts = split(workers, self.agents.len(), |slots| {
+            let choose = |slot: usize| {
+                let agent = &self.agents[slot];
+                match actions.get(slot).and_then(|action| action.path) {
+                    Some(path) => self.destination(agent, path).expect("checked before the tick"),
+                    None => self.choose(agent),
+                }
+            };
+            slots.map(choose).collect::<Vec<_>>()
+        });
+        parts.for_each(|part| proposals.extend(part));
+        self.proposals = proposals;
+    }
+
+    /// The cell the rule picks among home and the visible free cells.
+    fn choose(&self, agent: &Agent) -> u32 {
+        const SITE_BITS: u32 = Config::CELLS_MAX.ilog2();
+        const ORDER_BITS: u32 = SITE_BITS + Config::VISION_MAX.ilog2() + 1;
+        const ORDER: u64 = (1 << ORDER_BITS) - 1;
+        const SITE: u64 = (1 << SITE_BITS) - 1;
+        const { assert!(ORDER_BITS + Config::CAPACITY_MAX.ilog2() < u64::BITS) };
+        // Nearer cells and then lower indexes break ties. Flipping the bits turns the order round.
+        let order =
+            |distance: u32, site: u32| ORDER ^ (u64::from(distance) << SITE_BITS | u64::from(site));
+        let home = agent.position;
+        // Folding keeps the four rays four plain loops. Pulling cells one by one is much slower.
+        let sight = self.config.sight(home, agent.vision);
+        let best = if self.config.spice.is_none() {
+            // One number compares without branches.
+            let score = |units: &[Vec<u32>; 2], distance, site| {
+                u64::from(units[0][site as usize]) << ORDER_BITS | order(distance, site)
+            };
+            sight.fold(score(&self.land, 0, home), |best, (_, distance, site)| {
+                best.max(score(&self.view, distance, site))
+            })
+        } else {
+            // A unit is worth its metabolism over the stock: the marginal rate of substitution.
+            let weights = [0, 1].map(|good| {
+                u128::from(agent.metabolism[good]) * u128::from(agent.wealth[1 - good])
+            });
+            let score = |units: &[Vec<u32>; 2], distance, site| {
+                let [sugar, spice] =
+                    [0, 1].map(|good| weights[good] * u128::from(units[good][site as usize]));
+                (sugar + spice, order(distance, site))
+            };
+            let best = sight.fold(score(&self.land, 0, home), |best, (_, distance, site)| {
+                best.max(score(&self.view, distance, site))
+            });
+            best.1
+        };
+        u32::try_from(!best & SITE).expect("a cell index")
     }
 
     /// The best claim on each cell stands.
@@ -364,21 +424,6 @@ impl Simulation {
                 self.sites[target as usize] = slot;
             }
         }
-    }
-
-    /// Most valuable, then nearest, then lowest index, among home and visible free cells.
-    fn best_site<V: Ord>(&self, agent: &Agent, value: impl Fn(usize) -> V) -> u32 {
-        let home = agent.position;
-        let staying = (value(home as usize), Reverse(0), Reverse(home));
-        // Folding keeps the four rays four plain loops. Pulling cells one by one is much slower.
-        let best =
-            self.config.sight(home, agent.vision).fold(staying, |best, (_, distance, site)| {
-                if self.sites[site as usize] == OCCUPIED {
-                    return best;
-                }
-                best.max((value(site as usize), Reverse(distance), Reverse(site)))
-            });
-        best.2.0
     }
 
     /// Move the winners, then harvest, metabolize, and take away the dead.
@@ -455,10 +500,18 @@ impl Simulation {
         self.order.sort_unstable_by_key(|&rank| Reverse(rank));
     }
 
+    /// Note everyone's place in the order.
+    pub(crate) fn number(&mut self) {
+        self.ranks.resize(self.agents.len(), 0);
+        for (rank, &(_, slot)) in (0..).zip(&self.order) {
+            self.ranks[slot as usize] = rank;
+        }
+    }
+
     /// Recount everything, and reconcile each account on its own with the recorded flows.
     #[instrument(level = "trace", skip_all)]
     fn audit(&mut self, flows: &Flows) {
-        let (opening, closing, money) = (self.books, self.count(), &flows.money);
+        let (opening, closing, money) = (self.ledger, self.count(), &flows.money);
         for good in 0..2 {
             assert_eq!(
                 opening.land[good] + flows.regenerated[good],
@@ -515,29 +568,29 @@ impl Simulation {
         for (account, sources, uses) in accounts {
             assert_eq!(sources, uses, "{account} does not reconcile: {flows:?}");
         }
-        self.books = closing;
+        self.ledger = closing;
     }
 
-    fn count(&self) -> Books {
+    fn count(&self) -> Ledger {
         let sum = |land: &Vec<u32>| land.iter().map(|&units| u64::from(units)).sum();
-        let mut books = Books {
+        let mut ledger = Ledger {
             land: self.land.each_ref().map(sum),
             treasury: self.treasury,
             bank: self.bank,
-            ..Books::default()
+            ..Ledger::default()
         };
         for agent in &self.agents {
-            books.hands[0] += agent.wealth[0];
-            books.hands[1] += agent.wealth[1];
-            books.cash[0] += agent.cash;
+            ledger.hands[0] += agent.wealth[0];
+            ledger.hands[1] += agent.wealth[1];
+            ledger.cash[0] += agent.cash;
         }
         for (number, firm) in self.firms.iter().enumerate() {
-            books.stocks[number % self.config.goods()] += firm.stock;
-            books.capital += firm.capital;
-            books.cash[1] += firm.cash;
-            books.debt += firm.debt;
+            ledger.stocks[number % self.config.goods()] += firm.stock;
+            ledger.capital += firm.capital;
+            ledger.cash[1] += firm.cash;
+            ledger.debt += firm.debt;
         }
-        books
+        ledger
     }
 }
 

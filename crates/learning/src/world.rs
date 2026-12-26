@@ -1,4 +1,4 @@
-use sugarscape_engine::{Action, Config, Error, Flows, Simulation};
+use sugarscape_engine::{Action, Alone, Config, Error, Flows, Simulation};
 use sugarscape_metrics::Metrics;
 
 /// One simulation and what its inhabitants and government remember of it.
@@ -21,7 +21,7 @@ impl World {
     }
 
     pub(crate) fn act(&mut self, actions: &[Action]) -> Result<(), Error> {
-        let flows = self.simulation.act(0, actions)?;
+        let flows = self.simulation.act(0, actions, &Alone)?;
         self.prices = [0, 1].map(|good| real(flows.revenue[good]) / real(flows.sold[good].max(1)));
         self.harvest += flows.harvested.iter().chain(&flows.produced).sum::<u64>();
         let government = self.simulation.config().government.as_ref();

@@ -1,29 +1,101 @@
-use std::cmp::Reverse;
-
 use tracing::instrument;
 
 use crate::draws::Purpose;
-use crate::{Action, Agent, Auction, Flows, Government, Market, Simulation};
+use crate::workers::split;
+use crate::{Action, Agent, Auction, Flows, Government, Market, Simulation, Workers};
 
-/// A limit price and who offered it: the slot of an agent, or at a goods auction the number of
-/// agents plus that of a firm.
-type Order = (u64, u32);
+/// A limit price and who offered it: a rank, or a firm. The context says which.
+pub(crate) type Order = (u64, u32);
+
+/// Everyone's limit prices for one good.
+///
+/// Prices stay from round to round. Only those who traded since have new ones.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Book {
+    /// Per rank: the highest price as a buyer, or zero for no order.
+    bids: Vec<u64>,
+    /// Per rank: the lowest price as a seller, or the highest number for no order.
+    asks: Vec<u64>,
+    /// Ranks of those whose prices are out of date, each once.
+    traders: Vec<u32>,
+    /// Per rank: whether it is among the traders.
+    stale: Vec<bool>,
+    /// The last clearing price. It only decides how much work the next auction takes.
+    guess: u64,
+    /// The bids and then the asks that can matter in this auction, best first.
+    best: [Vec<Order>; 2],
+}
+
+impl Book {
+    /// Start a tick in which nobody has a price yet. Takes everyone's rank, by slot: pricing them
+    /// in that order walks through memory in a straight line.
+    fn open(&mut self, ranks: &[u32]) {
+        self.bids.resize(ranks.len(), 0);
+        self.asks.resize(ranks.len(), 0);
+        self.traders.clear();
+        self.traders.extend(ranks);
+        self.stale.clear();
+        self.stale.resize(ranks.len(), true);
+    }
+
+    fn outdate(&mut self, rank: u32) {
+        if !std::mem::replace(&mut self.stale[rank as usize], true) {
+            self.traders.push(rank);
+        }
+    }
+
+    /// Sort the best orders of each side, at least one more than can be matched when firms also
+    /// offer some units at one price.
+    ///
+    /// Take any price. If the last match is above it, all matched bids are, and if it is not, all
+    /// matched asks are at or below it. So the larger of these two groups bounds the matches.
+    fn shortlist(&mut self, price: u64, units: usize) {
+        let Self { bids, asks, guess, best: [best_bids, best_asks], .. } = self;
+        let bound = |pivot: u64| {
+            let buyers = bids.iter().filter(|&&bid| bid > pivot).count();
+            let sellers = asks.iter().filter(|&&ask| ask <= pivot).count();
+            buyers.max(sellers + if price <= pivot { units } else { 0 })
+        };
+        // With a glut the price is that of the firms, and every bid from there on is served.
+        let most = bound(*guess).min(bound(price.saturating_sub(1))) + 1;
+        Self::select(best_bids, bids, most, |price| !price);
+        Self::select(best_asks, asks, most, |price| price);
+    }
+
+    /// The first orders by the key of their price and then by rank.
+    fn select(best: &mut Vec<Order>, prices: &[u64], most: usize, key: impl Fn(u64) -> u64) {
+        // One number compares much faster than a pair.
+        let place = |&(price, rank): &Order| u128::from(key(price)) << 32 | u128::from(rank);
+        best.clear();
+        best.extend(prices.iter().copied().zip(0..).filter(|&(price, _)| key(price) < u64::MAX));
+        if most < best.len() {
+            best.select_nth_unstable_by_key(most, place);
+            best.truncate(most);
+        }
+        best.sort_unstable_by_key(place);
+    }
+}
 
 impl Simulation {
     /// Auction each good against money, round after round, until a whole round is quiet.
     #[instrument(level = "trace", skip_all)]
-    pub(crate) fn exchange(&mut self, market: Market, flows: &mut Flows) {
+    pub(crate) fn exchange(&mut self, market: Market, workers: &dyn Workers, flows: &mut Flows) {
         self.rank(Purpose::Auction);
+        self.number();
         self.terms.clear();
         self.terms.extend(self.agents.iter().map(|agent| {
             let wish = self.wishes.binary_search_by_key(&agent.id, |wish| wish.0);
             let action = wish.map_or(Action::default(), |index| self.wishes[index].1);
             [action.thrift.unwrap_or(market.thrift), action.markup.unwrap_or(0)]
         }));
+        for book in &mut self.books {
+            book.open(&self.ranks);
+        }
         let tax = self.config.government.as_ref().map_or(0, |government| government.sales_tax);
         for _ in 0..market.rounds {
             let before = flows.sold;
             for good in 0..self.config.goods() {
+                self.reprice(good, tax, workers);
                 self.auction(market, tax, good, flows);
             }
             if flows.sold == before {
@@ -41,74 +113,86 @@ impl Simulation {
         }
     }
 
-    /// Add firms' goods to the sorted asks, one unit of each firm at a time, behind agents who ask
-    /// the same. Firms take a tenth less than the last price rather than keep their stock.
-    fn supply(&mut self, good: usize) {
-        let Self { config, agents, firms, turns, bids, asks, prices, .. } = self;
-        let ask = (prices[good] - prices[good] / 10).max(1);
-        let population = u32::try_from(agents.len()).expect("at most one agent per cell");
-        let makers = turns.iter().filter(|&&firm| firm as usize % config.goods() == good);
-        let largest = makers.clone().map(|&firm| firms[firm as usize].stock).max();
+    /// Renew the prices of everyone who traded since the last auction of a good.
+    fn reprice(&mut self, good: usize, tax: u32, workers: &dyn Workers) {
+        let Self { agents, order, terms, books, .. } = self;
+        let Book { bids, asks, traders, stale, .. } = &mut books[good];
+        let parts = split(workers, traders.len(), |part| {
+            let price = |&rank: &u32| {
+                let slot = order[rank as usize].1 as usize;
+                let (agent, [thrift, markup]) = (&agents[slot], terms[slot]);
+                let bid = Self::before_tax(Self::outlay(agent, good, thrift), tax);
+                let ask = Self::ask(agent, good, thrift);
+                (rank as usize, bid, ask.map_or(u64::MAX, |ask| Self::marked_up(ask, markup)))
+            };
+            traders[part].iter().map(price).collect::<Vec<_>>()
+        });
+        for (rank, bid, ask) in parts.flatten() {
+            (bids[rank], asks[rank], stale[rank]) = (bid, ask, false);
+        }
+        traders.clear();
+    }
+
+    /// Units that firms offer, one of each firm before the next of any, and their price. Firms
+    /// take a tenth less than the last price rather than keep their stock.
+    fn supply(&self, good: usize) -> (u64, Vec<u32>) {
+        let ask = (self.prices[good] - self.prices[good] / 10).max(1);
+        let makers = self.turns.iter().filter(|&&firm| firm as usize % self.config.goods() == good);
+        let stock = |firm: u32| self.firms[firm as usize].stock;
+        let largest = makers.clone().map(|&firm| stock(firm)).max();
         // One more than can be sold, because the first unsold unit bounds the price.
-        let most = bids.len() + 1;
+        let most = self.books[good].bids.len() + 1;
         let mut units = Vec::with_capacity(most);
         for unit in 0..largest.unwrap_or(0) {
             if units.len() >= most {
                 break;
             }
-            let stocked = makers.clone().filter(|&&firm| firms[firm as usize].stock > unit);
-            units.extend(stocked.map(|&firm| (ask, population + firm)));
+            units.extend(makers.clone().filter(|&&firm| stock(firm) > unit));
         }
         units.truncate(most);
-        let at = asks.partition_point(|&(other, _)| other <= ask);
-        asks.splice(at..at, units);
+        (ask, units)
     }
 
-    /// Match the highest bids with the lowest asks. Equal prices go to the higher draw.
+    /// Match the highest bids with the lowest asks. Equal prices go to the higher draw, and to
+    /// agents before firms.
     fn auction(&mut self, market: Market, tax: u32, good: usize, flows: &mut Flows) {
-        let Self { agents, order, bids, asks, terms, .. } = self;
-        bids.clear();
-        asks.clear();
-        for &(_, slot) in order.iter() {
-            let (agent, [thrift, markup]) = (&agents[slot as usize], terms[slot as usize]);
-            let bid = Self::before_tax(Self::outlay(agent, good, thrift), tax);
-            if bid > 0 {
-                bids.push((bid, slot));
-            }
-            let ask = Self::ask(agent, good, thrift);
-            asks.extend(ask.map(|ask| (Self::marked_up(ask, markup), slot)));
-        }
-        // Stable sorts keep the order of the draws.
-        bids.sort_by_key(|&(price, _)| Reverse(price));
-        asks.sort_by_key(|&(price, _)| price);
-        if self.config.industry.is_some() {
-            self.supply(good);
-        }
-        let Self { agents, firms, bids, asks, .. } = self;
-        let matched = bids.iter().zip(asks.iter()).take_while(|(bid, ask)| bid.0 >= ask.0).count();
-        if matched == 0 {
-            return;
-        }
-        let clearing = Self::clearing_price(bids, asks, matched);
-        for (&(bid, buyer), &(ask, seller)) in bids.iter().zip(asks.iter()).take(matched) {
+        let (price, units) =
+            if self.config.industry.is_some() { self.supply(good) } else { (0, Vec::new()) };
+        let Self { agents, firms, order, books, matches, .. } = self;
+        books[good].shortlist(price, units.len());
+        let [bids, asks] = &books[good].best;
+        // Firms are numbered after the agents.
+        let population = u32::try_from(agents.len()).expect("at most one agent per cell");
+        let (first, last) = asks.split_at(asks.partition_point(|&(ask, _)| ask <= price));
+        let units = units.iter().map(|&firm| (price, population + firm));
+        let sellers = first.iter().copied().chain(units).chain(last.iter().copied());
+        let Some(clearing) = Self::cross(bids.iter().copied(), sellers, matches) else { return };
+        books[good].guess = clearing;
+        for &((bid, buyer), (ask, seller)) in matches.iter() {
             let price = match market.auction {
                 Auction::Uniform => clearing,
                 Auction::Discriminatory => ask + (bid - ask) / 2,
             };
             let duty = Government::share(price, tax);
-            let buyer = &mut agents[buyer as usize];
-            buyer.wealth[good] += 1;
-            buyer.cash -= price + duty;
-            if let Some(firm) = (seller as usize).checked_sub(agents.len()) {
-                let firm = &mut firms[firm];
+            let agent = &mut agents[order[buyer as usize].1 as usize];
+            agent.wealth[good] += 1;
+            agent.cash -= price + duty;
+            for book in books.iter_mut() {
+                book.outdate(buyer);
+            }
+            if let Some(firm) = seller.checked_sub(population) {
+                let firm = &mut firms[firm as usize];
                 firm.stock -= 1;
                 firm.cash += price;
                 flows.supplied[good] += 1;
                 flows.money.takings += price;
             } else {
-                let seller = &mut agents[seller as usize];
-                seller.wealth[good] -= 1;
-                seller.earn(price, self.config.government.is_some());
+                let agent = &mut agents[order[seller as usize].1 as usize];
+                agent.wealth[good] -= 1;
+                agent.earn(price, self.config.government.is_some());
+                for book in books.iter_mut() {
+                    book.outdate(seller);
+                }
             }
             flows.sold[good] += 1;
             flows.revenue[good] += price;
@@ -116,14 +200,27 @@ impl Simulation {
         }
     }
 
-    /// Middle of the prices at which exactly the matched orders want to trade.
-    pub(crate) fn clearing_price(bids: &[Order], asks: &[Order], matched: usize) -> u64 {
-        let excluded_bid = bids.get(matched).map_or(0, |order| order.0);
-        let excluded_ask = asks.get(matched).map_or(u64::MAX, |order| order.0);
-        let low = asks[matched - 1].0.max(excluded_bid);
-        let high = bids[matched - 1].0.min(excluded_ask);
+    /// Match the best bids with the best asks while they cross. Gives the middle of the prices at
+    /// which exactly these orders want to trade, or nothing if none do.
+    pub(crate) fn cross(
+        buyers: impl Iterator<Item = Order>,
+        sellers: impl Iterator<Item = Order>,
+        matches: &mut Vec<(Order, Order)>,
+    ) -> Option<u64> {
+        let (mut buyers, mut sellers) = (buyers.peekable(), sellers.peekable());
+        matches.clear();
+        while let (Some(&bid), Some(&ask)) = (buyers.peek(), sellers.peek())
+            && bid.0 >= ask.0
+        {
+            matches.push((bid, ask));
+            buyers.next();
+            sellers.next();
+        }
+        let &(bid, ask) = matches.last()?;
+        let low = buyers.peek().map_or(0, |order| order.0).max(ask.0);
+        let high = sellers.peek().map_or(u64::MAX, |order| order.0).min(bid.0);
         assert!(low <= high, "a matched market clears");
-        low + (high - low) / 2
+        Some(low + (high - low) / 2)
     }
 
     /// Most money an agent parts with for one more unit.
@@ -152,6 +249,10 @@ impl Simulation {
 
     /// A price raised by a share of itself, rounded up in the seller's favor.
     pub(crate) fn marked_up(ask: u64, markup: u32) -> u64 {
+        // Wide divisions are slow, and most sellers follow the rule.
+        if markup == 0 {
+            return ask;
+        }
         let whole = u128::from(Government::WHOLE);
         let price = (u128::from(ask) * (whole + u128::from(markup))).div_ceil(whole);
         u64::try_from(price).expect("about a hundred times a stock of money times a metabolism")
@@ -159,6 +260,9 @@ impl Simulation {
 
     /// Highest price that with its tax stays within an outlay.
     fn before_tax(outlay: u64, tax: u32) -> u64 {
+        if tax == 0 {
+            return outlay;
+        }
         let whole = u128::from(Government::WHOLE);
         let price = ((u128::from(outlay) + 1) * whole).div_ceil(whole + u128::from(tax)) - 1;
         u64::try_from(price).expect("at most the outlay")

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
-use sugarscape_engine::{Action, Agent, Config, Simulation};
+use sugarscape_engine::{Action, Agent, Alone, Config, Simulation};
 use sugarscape_learning::{Batch, Layout, Reward, Social};
 
 use crate::{Case, Random};
@@ -89,7 +89,7 @@ impl Rollout {
                 let actions: Vec<_> = everyone
                     .map(|agent| lawful.get(&agent.id).copied().unwrap_or_default())
                     .collect();
-                twin.act(0, &actions).expect("legal");
+                twin.act(0, &actions, &Alone).expect("legal");
             }
             for (row, (world, before)) in rows.iter().enumerate() {
                 let after = twins[*world].agents().iter().find(|agent| agent.id == before.id);
