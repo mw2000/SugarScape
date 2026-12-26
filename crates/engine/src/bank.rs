@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
 
-use crate::{Agent, Firm, Flows, Government, Money, Simulation};
+use crate::{Agent, Firm, Flows, Government, Industry, Money, Simulation};
 
 /// A bank that lends to firms by creating money. Rates are in basis points.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -53,6 +53,18 @@ impl Bank {
         self.vault.min(credit.reserve.into()) * u64::from(credit.leverage)
     }
 
+    /// Take a firm's money for its debt, and bear what is missing.
+    fn write_off(&mut self, firm: &mut Firm, money: &mut Money) {
+        let repaid = firm.cash.min(firm.debt);
+        let loss = firm.debt - repaid;
+        firm.cash -= repaid;
+        firm.debt = 0;
+        money.repaid += repaid;
+        money.defaulted += loss;
+        self.deficit += loss;
+        self.cover(money);
+    }
+
     /// Destroy money against earlier losses as far as the vault reaches.
     fn cover(&mut self, money: &mut Money) {
         let covered = self.vault.min(self.deficit);
@@ -76,30 +88,31 @@ impl Simulation {
     /// Firms pay interest, then debt, then their owners. The bank pays the public.
     ///
     /// A firm that cannot pay interest is bankrupt: the bank takes its money and writes the rest
-    /// of the debt off, and the firm goes on without either under an owner chosen by lot.
+    /// of the debt off, and the firm goes on without either under an owner chosen by lot. Owners
+    /// close firms that have neither paid them nor grown for too long.
     #[instrument(level = "trace", skip_all)]
-    pub(crate) fn reckon(&mut self, float: u32, flows: &mut Flows) {
+    pub(crate) fn reckon(&mut self, industry: Industry, flows: &mut Flows) {
         let is_assessed = self.config.government.is_some();
         let rate = self.config.credit.map_or(0, |credit| credit.interest);
         for number in 0..self.firms.len() {
+            if self.firms[number].owner.is_none() {
+                continue;
+            }
             let heir = self.lot(number);
             let (firm, bank, money) = (&mut self.firms[number], &mut self.bank, &mut flows.money);
             let whole = u128::from(Government::WHOLE);
             let interest = (u128::from(firm.debt) * u128::from(rate)).div_ceil(whole);
             let interest = u64::try_from(interest).expect("a rate is at most the whole");
             if firm.cash < interest {
-                let loss = firm.debt - firm.cash;
-                money.repaid += firm.cash;
-                money.defaulted += loss;
-                bank.deficit += loss;
-                bank.cover(money);
-                *firm = Firm { owner: heir, cash: 0, debt: 0, ..*firm };
+                firm.owner = heir;
+                bank.write_off(firm, money);
                 flows.bankruptcies += 1;
+                self.close(number, industry, flows);
                 continue;
             }
             bank.vault += interest;
             bank.cover(money);
-            let surplus = (firm.cash - interest).saturating_sub(float.into());
+            let surplus = (firm.cash - interest).saturating_sub(industry.cash.into());
             let repaid = surplus.min(firm.debt);
             let dividend = surplus - repaid;
             firm.cash -= interest + surplus;
@@ -111,7 +124,9 @@ impl Simulation {
                 let owner = firm.owner.expect("someone is alive");
                 let slot = self.agents.binary_search_by_key(&owner, |agent| agent.id);
                 self.agents[slot.expect("owners are alive")].earn(dividend, is_assessed);
+                firm.idle = 0;
             }
+            self.close(number, industry, flows);
         }
         let reserve = self.config.credit.map_or(0, |credit| credit.reserve);
         let people = self.agents.len() as u64;
@@ -122,5 +137,29 @@ impl Simulation {
         }
         self.bank.vault -= each * people;
         flows.money.distributed = each * people;
+    }
+
+    /// Close a firm whose owner has lost patience. Cash goes to the bank as far as the firm is in
+    /// debt. The owner gets the rest and the unsold goods; the capital is of no use to anyone.
+    fn close(&mut self, number: usize, industry: Industry, flows: &mut Flows) {
+        let firm = &mut self.firms[number];
+        if industry.patience == 0 || firm.idle < industry.patience {
+            return;
+        }
+        if firm.debt > firm.cash {
+            flows.bankruptcies += 1;
+        }
+        self.bank.write_off(firm, &mut flows.money);
+        let Firm { owner, cash, stock, capital, .. } = std::mem::take(firm);
+        let owner = owner.expect("an open firm has an owner");
+        let slot = self.agents.binary_search_by_key(&owner, |agent| agent.id);
+        let owner = &mut self.agents[slot.expect("owners are alive")];
+        let good = number % self.config.goods();
+        owner.cash += cash;
+        owner.wealth[good] += stock;
+        flows.money.refunded += cash;
+        flows.refunded[good] += stock;
+        flows.scrapped += capital;
+        flows.closed += 1;
     }
 }

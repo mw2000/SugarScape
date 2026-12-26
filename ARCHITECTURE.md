@@ -1,6 +1,6 @@
 # Architecture
 
-`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 4.
+`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 5.
 
 ## Why start again?
 
@@ -19,18 +19,18 @@ Use contiguous row-major cells and living agents sorted by identity. Identities 
 7. **Trade.** Every pair of agents on adjacent cells bargains once, as in ADR 5.
 8. **Breed.** In descending order of a seeded draw, each agent of fertile age holding more than one endowment of every good pairs with the eligible adjacent agent of the highest draw. Their child takes the free cell next to either of them with the most goods, then the lowest index; without one there is no birth. The parents pay the child's endowment, half each, the proposer the odd unit. The child takes each trait from either parent by a fair draw. Nobody has two children in a tick. There are no sexes. Newborns have no cash.
 9. **Exchange.** Auction sugar, then spice, against money among all agents and firms, as in ADR 6. Repeat until a round sells nothing or the configured number of rounds is reached.
-10. **Reckon.** Firms pay the bank and their owners, and the bank pays the public, as in ADR 10.
+10. **Reckon.** Firms pay the bank and their owners, owners close firms, and the bank pays the public, as in ADR 10. Then new firms open, as in ADR 12.
 11. **Govern.** When the number of the new tick is a multiple of the period, hold any vote, assess taxes and pay transfers, as in ADR 7.
 12. **Audit.** Recount every account and reconcile each on its own. Transfers within an account, such as inheritance, barter and sales between agents, appear in no equation, so any leak in them breaks one.
 
 | Account | Opening plus | equals closing plus |
 | --- | --- | --- |
 | land, per good | regrown | destroyed, harvested |
-| hands, per good | harvested, supplied | consumed, expired |
-| firms' stocks, per good | produced | supplied, invested |
-| capital | invested | worn |
-| agents' cash | transferred, wages, dividends, distributed | taxes, escheated, lost, takings |
-| firms' cash | takings, lent | wages, dividends, interest, repaid |
+| hands, per good | harvested, supplied, refunded | consumed, expired, staked |
+| firms' stocks, per good | produced | supplied, invested, refunded |
+| capital | invested, staked | worn, scrapped |
+| agents' cash | transferred, wages, dividends, distributed, refunded | taxes, escheated, lost, takings, staked |
+| firms' cash | takings, lent, staked | wages, dividends, interest, repaid, refunded |
 | treasury | taxes, escheated, issued | transferred |
 | the bank's vault | interest | distributed, covered |
 | the bank's deficit | defaulted | covered |
@@ -98,15 +98,15 @@ Actions are not stored in a snapshot, and there is no file format for them. A le
 
 ## ADR 9: firms and a labor auction
 
-A fixed number of firms turn labor and capital into goods; with two goods they make them by turns. Output is `productivity * sqrt(work) * capital^(1/4)`, rounded down once per tick. Work is the crew plus `automation` times capital, so machines replace labor one for one at that rate and the value of a further worker falls as machines are added. This is a one-task version of automation in [Acemoglu and Restrepo](https://doi.org/10.1257/aer.20160696), without the new tasks for people that offset it there. Returns to scale decrease, because otherwise machines that work alone would grow without limit; what is left after wages and capital is rent to the owner. `automation` starts at tick `arrival`, and until then arms that differ in it share their history.
+Firms turn labor and capital into goods, a fixed number of them unless ADR 12 applies; with two goods they make them by turns. Output is `productivity * sqrt(work) * capital^(1/4)`, rounded down once per tick. Work is the crew plus `automation` times capital, so machines replace labor one for one at that rate and the value of a further worker falls as machines are added. This is a one-task version of automation in [Acemoglu and Restrepo](https://doi.org/10.1257/aer.20160696), without the new tasks for people that offset it there. Returns to scale decrease, because otherwise machines that work alone would grow without limit; what is left after wages and capital is rent to the owner. `automation` starts at tick `arrival`, and until then arms that differ in it share their history.
 
 A job lasts one tick and costs the worker that tick's harvest. Its least wage is what the harvest on its chosen cell is worth in money, at the marginal rate of ADR 6 before the harvest and rounded up for each good. That is a first-order estimate, unlike the exact limits in the auctions, and it ignores that others may win the cell. Nobody works who would starve without a harvest. Firms bid the value of what each further worker adds at the last price, at most the bid for the worker before, and at most an equal part of their cash and credit. The auction clears at one wage as in ADR 6, where a firm that would hire one more person than there are counts as an unserved bidder. No firm can owe a wage it cannot pay.
 
 Capital is made of the firm's own product. After producing, a firm loses the worn share, rounded down. It then replaces that and adds a tenth, or at least one unit, as far as its stock reaches, if the whole addition raises output by at least depreciation plus interest on it. Without the replacement, rounding traps a firm at the size where it wears out one unit a tick and adds one. The rule looks one tick ahead with the present crew.
 
-Firms sell at the auction for goods, any number of units each, one unit of each firm before the next of any, and after agents who ask the same. They ask a tenth less than the last price. If nothing is sold, the price they expect falls by a tenth. This rule replaces a pricing strategy: firms do not hold goods back for a better price, so competition among them is assumed and not found. The price before the first sale is zero, which means unknown, and firms hire nobody.
+Firms sell at the auction for goods, any number of units each, one unit of each firm before the next of any, and after agents who ask the same. They ask a tenth less than the last price. If nothing is sold, the price they expect falls by a tenth. This rule replaces a pricing strategy: firms do not hold goods back for a better price, so competition among them is assumed and not found. ADR 12 has another. The price before the first sale is zero, which means unknown, and firms hire nobody.
 
-Each firm has one owner, first the founder with the same number. A firm keeps its founding cash and pays all else to its debt and then its owner. Firms cannot enter, exit, merge, or be sold. Without living people they stand still.
+Each firm has one owner, first the founder with the same number. A firm keeps its founding cash and pays all else to its debt and then its owner. Firms cannot merge or be sold. Without living people they stand still.
 
 ## ADR 10: a bank that creates money
 
@@ -121,3 +121,15 @@ The bank belongs to everyone. What it holds above its founding reserve is paid o
 ## ADR 11: voting on a tax
 
 With `vote`, people set a flat income tax. At each assessment, before anyone pays, those whose income since the last one is below the mean want the rate one step higher, those above it want it one step lower, and the heavier side wins; a tie changes nothing. This is the choice of a person who counts on an equal share of the revenue and expects nobody to respond. The voters of [Meltzer and Richard](https://doi.org/10.1086/261013) foresee that a tax discourages work and choose less; these do not. Votes count per person or per unit of cash. The new rate applies at once. The institution is given and only its outcome emerges: agents cannot found, leave, or change it.
+
+## ADR 12: firms that set prices, open, and close
+
+Two settings of an industry, both off by default, replace assumptions of ADR 9 with decisions.
+
+With `adjustment`, each firm has its own least price. If it had goods to sell and sold them all, it raises that price by this share, and otherwise lowers it by as much, by at least one unit of money. Before its first sale it asks what ADR 9 says. Cheaper firms sell first; at one price they still take turns. A firm knows only its own stock and price, not demand or its rivals. In a uniform auction the price is a reservation: a firm may be paid more. It can hold goods back, and with few firms it does. Firms still value a further worker at the last market price, and the bank values capital so.
+
+With `patience`, owners and founders share one horizon in ticks. An owner closes a firm that for that long has neither paid a dividend nor ended a tick with more capital. Growth counts, because otherwise owners would close firms for investing. The bank takes the firm's cash up to its debt and bears the rest as in ADR 10; the owner gets the remaining cash and the goods. Capital is scrapped, so a founder's stake in it is sunk. A bankrupt firm goes on under its next owner as before, and its waiting time runs on.
+
+At the end of a tick at most one firm per good opens. It must promise to earn back its capital within the horizon: the profit of the best crew it could pay from its founding cash, after wear, at the last price and wage and with the next tick's technology. If nobody worked, the wage is the least that anyone asked. The founder is drawn by lot among those who can give the founding cash and capital and still have more than a tick's food of that good. They get the lowest free number that makes the good. Nobody forms a partnership or borrows for it, and founders ignore that others may enter too. The limit of one is an institution and not a finding: where entry pays in every tick, it sets how fast the number of firms grows. A world never has more than `Config::FIRMS_MAX`.
+
+Money is counted in whole units, so prices cannot fall below one. When firms make a hundred times as much, results depend on this floor, and an experiment has to report where it is reached.

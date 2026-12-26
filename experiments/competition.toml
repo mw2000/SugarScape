@@ -1,0 +1,51 @@
+# Does it matter for the gains from machines who may own a firm, and who sets prices? Every kind of
+# firm lives once with machines that arrive at tick 250 and once without. A government passes on
+# money without heirs, or prices would fall until they are a few units and rounding rules them.
+# Settings were chosen on seeds 101 to 106.
+version = 1
+name = "competition"
+ticks = 500
+seed = 1
+replications = 30
+
+[world]
+spice = [1, 4]
+lifespan = [60, 100]
+fertility = [12, 50]
+inheritance = true
+cash = 100000
+market = { rounds = 8 }
+credit = { reserve = 1000000 }
+government = { transfer = 262144 }
+industry = { cash = 5000, firms = 20 }
+
+[[arms]]
+name = "fixed"
+
+[[arms]]
+name = "pricing"
+world = { industry = { cash = 5000, firms = 20, adjustment = 500 } }
+
+[[arms]]
+name = "entry"
+world = { industry = { cash = 5000, firms = 20, patience = 50 } }
+
+[[arms]]
+name = "free"
+world = { industry = { cash = 5000, firms = 20, adjustment = 500, patience = 50 } }
+
+[[arms]]
+name = "fixed-machines"
+world = { industry = { cash = 5000, firms = 20, automation = 200, arrival = 250 } }
+
+[[arms]]
+name = "pricing-machines"
+world = { industry = { cash = 5000, firms = 20, adjustment = 500, automation = 200, arrival = 250 } }
+
+[[arms]]
+name = "entry-machines"
+world = { industry = { cash = 5000, firms = 20, patience = 50, automation = 200, arrival = 250 } }
+
+[[arms]]
+name = "free-machines"
+world = { industry = { cash = 5000, firms = 20, adjustment = 500, patience = 50, automation = 200, arrival = 250 } }

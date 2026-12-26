@@ -18,7 +18,7 @@ enum Column {
 }
 
 /// Every column of the file, in order.
-const COLUMNS: [(&str, Column); 82] = [
+const COLUMNS: [(&str, Column); 92] = [
     ("tick", Column::Count(|row| row.tick.into())),
     ("population", Column::Count(|row| row.population.into())),
     ("descendants", Column::Count(|row| row.descendants.into())),
@@ -66,6 +66,11 @@ const COLUMNS: [(&str, Column); 82] = [
     ("sugar_stocks", Column::Count(|row| row.stocks[0])),
     ("spice_stocks", Column::Count(|row| row.stocks[1])),
     ("worn", Column::Count(|row| row.flows.worn)),
+    ("sugar_staked", Column::Count(|row| row.flows.staked[0])),
+    ("spice_staked", Column::Count(|row| row.flows.staked[1])),
+    ("sugar_refunded", Column::Count(|row| row.flows.refunded[0])),
+    ("spice_refunded", Column::Count(|row| row.flows.refunded[1])),
+    ("scrapped", Column::Count(|row| row.flows.scrapped)),
     ("wages", Column::Count(|row| row.flows.money.wages)),
     ("takings", Column::Count(|row| row.flows.money.takings)),
     ("dividends", Column::Count(|row| row.flows.money.dividends)),
@@ -75,6 +80,9 @@ const COLUMNS: [(&str, Column); 82] = [
     ("repaid", Column::Count(|row| row.flows.money.repaid)),
     ("covered", Column::Count(|row| row.flows.money.covered)),
     ("defaulted", Column::Count(|row| row.flows.money.defaulted)),
+    ("staked", Column::Count(|row| row.flows.money.staked)),
+    ("refunded", Column::Count(|row| row.flows.money.refunded)),
+    ("firms", Column::Count(|row| row.firms.into())),
     ("tills", Column::Count(|row| row.tills)),
     ("capital", Column::Count(|row| row.capital)),
     ("debt", Column::Count(|row| row.debt)),
@@ -82,6 +90,8 @@ const COLUMNS: [(&str, Column); 82] = [
     ("deficit", Column::Count(|row| row.deficit)),
     ("employed", Column::Count(|row| row.flows.employed.into())),
     ("bankruptcies", Column::Count(|row| row.flows.bankruptcies.into())),
+    ("founded", Column::Count(|row| row.flows.founded.into())),
+    ("closed", Column::Count(|row| row.flows.closed.into())),
     ("employment_rate", Column::Real(|row| row.employment_rate)),
     ("mean_capital", Column::Real(|row| row.mean_capital)),
     ("mean_wage", Column::Real(|row| row.mean_wage)),

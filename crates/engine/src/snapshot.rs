@@ -9,19 +9,19 @@ use crate::{
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 /// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
-const SETTINGS: usize = 45 + 2 * Government::BRACKETS_MAX;
-/// Magic, version, settings, the seed, tick, identities, population, treasury, the bank's two
-/// sides, and two prices.
-const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 3 * 4 + 5 * 8;
+const SETTINGS: usize = 47 + 2 * Government::BRACKETS_MAX;
+/// Magic, version, settings, the seed, tick, identities, population, number of firms, treasury,
+/// the bank's two sides, and two prices.
+const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 4 * 4 + 5 * 8;
 /// One good on one cell.
 const SITE_BYTES: u64 = 4;
 /// Nine `u32` fields, two holdings, cash, income, and the wealth of the parents.
 const AGENT_BYTES: u64 = 9 * 4 + 5 * 8;
-/// Owner, cash, stock, capital, and debt.
-const FIRM_BYTES: u64 = 4 + 4 * 8;
-/// Parent of a founder, and owner of a firm in a world where nobody is alive.
+/// Owner, idle ticks, cash, stock, capital, debt, and price.
+const FIRM_BYTES: u64 = 2 * 4 + 5 * 8;
+/// Parent of a founder, and owner of a firm that is closed or in a world where nobody is alive.
 const NOBODY: u32 = u32::MAX;
 
 impl Simulation {
@@ -72,10 +72,15 @@ impl Simulation {
             return Err(Error::Snapshot("settings are not canonical"));
         }
         let (tick, identities, population) = (reader.u32()?, reader.u32()?, reader.u32()?);
+        let companies = reader.u32()?;
         let treasury = reader.u64()?;
         let bank = Bank { vault: reader.u64()?, deficit: reader.u64()? };
         let prices = [reader.u64()?, reader.u64()?];
-        let companies = config.industry.map_or(0, |industry| industry.firms);
+        let [least, most] =
+            config.industry.map_or([0; 2], |industry| [industry.firms, industry.firms_max()]);
+        if !(least..=most).contains(&companies) {
+            return Err(Error::Snapshot("impossible number of firms"));
+        }
         let expected = HEADER_BYTES
             + SITE_BYTES * u64::from(config.cells()) * config.goods() as u64
             + AGENT_BYTES * u64::from(population)
@@ -118,7 +123,7 @@ impl Simulation {
         let firms: Vec<Firm> =
             (0..companies).map(|_| reader.firm()).collect::<Result<_, Error>>()?;
         assert!(reader.0.is_empty(), "the length check covers every byte");
-        Self::check_firms(&firms, &agents)?;
+        Self::check_firms(&config, &firms, &agents)?;
         for good in 0..config.goods() {
             // Everything in the world was endowed, lay on the land at first, or has regrown.
             let grown: u64 = capacities[good].iter().map(|&capacity| u64::from(capacity)).sum();
@@ -127,7 +132,7 @@ impl Simulation {
             // Firms made the rest.
             let output = config.industry.map_or(0, |industry| {
                 let output = u128::from(industry.output_max(config.cells()));
-                output * u128::from(industry.firms) * u128::from(tick)
+                output * u128::from(industry.firms_max()) * u128::from(tick)
             });
             let held: u128 = agents.iter().map(|agent| u128::from(agent.wealth[good])).sum();
             let makers = firms.iter().skip(good).step_by(config.goods());
@@ -178,11 +183,21 @@ impl Simulation {
         }) {
             return Err(Error::Snapshot("impossible prices"));
         }
+        // A firm that sold out can at most double a price that someone paid.
+        let sets_price = config.industry.is_some_and(|industry| industry.adjustment > 0);
+        let highest = if sets_price { 2 * money + 1 } else { 0 };
+        if firms.iter().any(|firm| firm.ask > highest) {
+            return Err(Error::Snapshot("a firm asks more than there is"));
+        }
         Ok(())
     }
 
-    fn check_firms(firms: &[Firm], agents: &[Agent]) -> Result<(), Error> {
+    fn check_firms(config: &Config, firms: &[Firm], agents: &[Agent]) -> Result<(), Error> {
+        let patience = config.industry.map_or(0, |industry| industry.patience);
         for firm in firms {
+            if patience > 0 && *firm == Firm::default() {
+                continue;
+            }
             let is_owned = match firm.owner {
                 Some(owner) => agents.binary_search_by_key(&owner, |agent| agent.id).is_ok(),
                 None => agents.is_empty(),
@@ -192,6 +207,11 @@ impl Simulation {
                 (
                     (1..=u64::from(Config::CAPITAL_MAX)).contains(&firm.capital),
                     "impossible capital",
+                ),
+                // The last owner can die in the tick in which patience ends.
+                (
+                    firm.idle < patience.max(1) || agents.is_empty() && firm.idle == patience,
+                    "an owner was too patient",
                 ),
             ];
             if let Some((_, broken)) = checks.iter().find(|(holds, _)| !holds) {
@@ -284,7 +304,7 @@ impl Simulation {
         }
         let vote = government.and_then(|government| government.vote);
         put(&vote.map_or([0; 2], |vote| [vote.step, u32::from(vote.by == Franchise::Cash)]));
-        put(&config.industry.map_or([0; 7], |industry| {
+        put(&config.industry.map_or([0; 9], |industry| {
             [
                 industry.firms,
                 industry.cash,
@@ -293,6 +313,8 @@ impl Simulation {
                 industry.depreciation,
                 industry.automation,
                 industry.arrival,
+                industry.adjustment,
+                industry.patience,
             ]
         }));
         put(&config.credit.map_or([0; 4], |credit| {
@@ -320,6 +342,8 @@ impl Simulation {
         bytes.extend_from_slice(&self.tick.to_le_bytes());
         bytes.extend_from_slice(&self.identities.to_le_bytes());
         bytes.extend_from_slice(&population.to_le_bytes());
+        let companies = u32::try_from(self.firms.len()).expect("few firms");
+        bytes.extend_from_slice(&companies.to_le_bytes());
         let Bank { vault, deficit } = self.bank;
         for value in [self.treasury, vault, deficit, self.prices[0], self.prices[1]] {
             bytes.extend_from_slice(&value.to_le_bytes());
@@ -349,7 +373,8 @@ impl Simulation {
         }
         for firm in &self.firms {
             bytes.extend_from_slice(&firm.owner.unwrap_or(NOBODY).to_le_bytes());
-            for value in [firm.cash, firm.stock, firm.capital, firm.debt] {
+            bytes.extend_from_slice(&firm.idle.to_le_bytes());
+            for value in [firm.cash, firm.stock, firm.capital, firm.debt, firm.ask] {
                 bytes.extend_from_slice(&value.to_le_bytes());
             }
         }
@@ -433,6 +458,8 @@ impl Reader<'_> {
             depreciation: self.u32()?,
             automation: self.u32()?,
             arrival: self.u32()?,
+            adjustment: self.u32()?,
+            patience: self.u32()?,
         };
         Ok((industry.firms > 0).then_some(industry))
     }
@@ -448,13 +475,15 @@ impl Reader<'_> {
     }
 
     fn firm(&mut self) -> Result<Firm, Error> {
-        let owner = self.u32()?;
+        let (owner, idle) = (self.u32()?, self.u32()?);
         Ok(Firm {
             owner: (owner != NOBODY).then_some(owner),
             cash: self.u64()?,
             stock: self.u64()?,
             capital: self.u64()?,
             debt: self.u64()?,
+            ask: self.u64()?,
+            idle,
         })
     }
 

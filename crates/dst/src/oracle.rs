@@ -18,6 +18,8 @@ pub struct Oracle {
     pub(crate) firms: Vec<Firm>,
     pub(crate) bank: Bank,
     pub(crate) prices: [u64; 2],
+    /// Least wages of those who looked for work this tick, lowest first.
+    pub(crate) seekers: Vec<u64>,
     /// Money founded or issued by the government, less money lost. Below zero once more is lost
     /// than that, because the bank creates money too.
     base: i128,
@@ -63,6 +65,8 @@ impl Oracle {
                 stock: 0,
                 capital: industry.capital.into(),
                 debt: 0,
+                ask: 0,
+                idle: 0,
             });
         }
         let base = agents.values().map(|agent| agent.cash).sum::<u64>()
@@ -80,6 +84,7 @@ impl Oracle {
             firms,
             bank,
             prices: [0; 2],
+            seekers: Vec::new(),
             base: base.into(),
             actions: BTreeMap::new(),
         };
@@ -113,6 +118,7 @@ impl Oracle {
             && !self.agents.is_empty()
         {
             self.settle(industry, engine, &mut flows);
+            self.launch(industry, engine, &mut flows);
         }
         if let Some(mut government) = self.config.government.clone()
             && self.tick.is_multiple_of(government.period)

@@ -2,7 +2,7 @@ use tracing::instrument;
 
 use crate::draws::Purpose;
 use crate::workers::split;
-use crate::{Action, Agent, Auction, Flows, Government, Market, Simulation, Workers};
+use crate::{Action, Agent, Auction, Flows, Government, Industry, Market, Simulation, Workers};
 
 /// A limit price and who offered it: a rank, or a firm. The context says which.
 pub(crate) type Order = (u64, u32);
@@ -45,19 +45,20 @@ impl Book {
     }
 
     /// Sort the best orders of each side, at least one more than can be matched when firms also
-    /// offer some units at one price.
+    /// offer some units, cheapest first.
     ///
     /// Take any price. If the last match is above it, all matched bids are, and if it is not, all
     /// matched asks are at or below it. So the larger of these two groups bounds the matches.
-    fn shortlist(&mut self, price: u64, units: usize) {
+    fn shortlist(&mut self, units: &[Order]) {
         let Self { bids, asks, guess, best: [best_bids, best_asks], .. } = self;
         let bound = |pivot: u64| {
             let buyers = bids.iter().filter(|&&bid| bid > pivot).count();
             let sellers = asks.iter().filter(|&&ask| ask <= pivot).count();
-            buyers.max(sellers + if price <= pivot { units } else { 0 })
+            buyers.max(sellers + units.partition_point(|unit| unit.0 <= pivot))
         };
         // With a glut the price is that of the firms, and every bid from there on is served.
-        let most = bound(*guess).min(bound(price.saturating_sub(1))) + 1;
+        let least = units.first().map_or(0, |unit| unit.0);
+        let most = bound(*guess).min(bound(least.saturating_sub(1))) + 1;
         Self::select(best_bids, bids, most, |price| !price);
         Self::select(best_asks, asks, most, |price| price);
     }
@@ -91,6 +92,8 @@ impl Simulation {
         for book in &mut self.books {
             book.open(&self.ranks);
         }
+        self.offered.clear();
+        self.offered.extend(self.firms.iter().map(|firm| firm.stock));
         let tax = self.config.government.as_ref().map_or(0, |government| government.sales_tax);
         for _ in 0..market.rounds {
             let before = flows.sold;
@@ -102,7 +105,8 @@ impl Simulation {
                 break;
             }
         }
-        if self.config.industry.is_some() {
+        if let Some(industry) = self.config.industry {
+            self.adjust(industry);
             for good in 0..self.config.goods() {
                 let price = &mut self.prices[good];
                 *price = match flows.sold[good] {
@@ -110,6 +114,33 @@ impl Simulation {
                     sold => flows.revenue[good] / sold,
                 };
             }
+        }
+    }
+
+    /// Every firm that had something to sell asks for more if it sold out, and else for less.
+    fn adjust(&mut self, industry: Industry) {
+        if industry.adjustment == 0 {
+            return;
+        }
+        for number in 0..self.firms.len() {
+            if self.offered[number] == 0 {
+                continue;
+            }
+            let ask = self.asked(number);
+            let change = Government::share(ask, industry.adjustment).max(1);
+            let firm = &mut self.firms[number];
+            firm.ask =
+                if firm.stock == 0 { ask + change } else { ask.saturating_sub(change).max(1) };
+        }
+    }
+
+    /// Least a firm takes for a unit. Without a price of its own, it takes a tenth less than the
+    /// last price rather than keep its stock.
+    fn asked(&self, number: usize) -> u64 {
+        let last = self.prices[number % self.config.goods()];
+        match self.firms[number].ask {
+            0 => (last - last / 10).max(1),
+            ask => ask,
         }
     }
 
@@ -133,39 +164,50 @@ impl Simulation {
         traders.clear();
     }
 
-    /// Units that firms offer, one of each firm before the next of any, and their price. Firms
-    /// take a tenth less than the last price rather than keep their stock.
-    fn supply(&self, good: usize) -> (u64, Vec<u32>) {
-        let ask = (self.prices[good] - self.prices[good] / 10).max(1);
-        let makers = self.turns.iter().filter(|&&firm| firm as usize % self.config.goods() == good);
-        let stock = |firm: u32| self.firms[firm as usize].stock;
-        let largest = makers.clone().map(|&firm| stock(firm)).max();
+    /// Units that firms offer, cheapest first. At one price, one of each firm comes before the
+    /// next of any.
+    fn supply(&self, good: usize) -> Vec<Order> {
         // One more than can be sold, because the first unsold unit bounds the price.
         let most = self.books[good].bids.len() + 1;
+        let stock = |firm: u32| self.firms[firm as usize].stock;
+        let mut makers: Vec<Order> = self
+            .turns
+            .iter()
+            .filter(|&&firm| firm as usize % self.config.goods() == good && stock(firm) > 0)
+            .map(|&firm| (self.asked(firm as usize), firm))
+            .collect();
+        // Stable, so that equal prices stay in this tick's order.
+        makers.sort_by_key(|&(ask, _)| ask);
         let mut units = Vec::with_capacity(most);
-        for unit in 0..largest.unwrap_or(0) {
-            if units.len() >= most {
-                break;
+        for equals in makers.chunk_by(|a, b| a.0 == b.0) {
+            let largest = equals.iter().map(|&(_, firm)| stock(firm)).max();
+            for unit in 0..largest.unwrap_or(0) {
+                if units.len() >= most {
+                    break;
+                }
+                units.extend(equals.iter().filter(|&&(_, firm)| stock(firm) > unit));
             }
-            units.extend(makers.clone().filter(|&&firm| stock(firm) > unit));
         }
         units.truncate(most);
-        (ask, units)
+        units
     }
 
     /// Match the highest bids with the lowest asks. Equal prices go to the higher draw, and to
     /// agents before firms.
     fn auction(&mut self, market: Market, tax: u32, good: usize, flows: &mut Flows) {
-        let (price, units) =
-            if self.config.industry.is_some() { self.supply(good) } else { (0, Vec::new()) };
+        let units = if self.config.industry.is_some() { self.supply(good) } else { Vec::new() };
         let Self { agents, firms, order, books, matches, .. } = self;
-        books[good].shortlist(price, units.len());
+        books[good].shortlist(&units);
         let [bids, asks] = &books[good].best;
         // Firms are numbered after the agents.
         let population = u32::try_from(agents.len()).expect("at most one agent per cell");
-        let (first, last) = asks.split_at(asks.partition_point(|&(ask, _)| ask <= price));
-        let units = units.iter().map(|&firm| (price, population + firm));
-        let sellers = first.iter().copied().chain(units).chain(last.iter().copied());
+        let mut people = asks.iter().copied().peekable();
+        let mut units = units.iter().map(|&(ask, firm)| (ask, population + firm)).peekable();
+        let sellers = std::iter::from_fn(|| match (people.peek(), units.peek()) {
+            (Some(person), Some(unit)) if person.0 <= unit.0 => people.next(),
+            (Some(_), None) => people.next(),
+            _ => units.next(),
+        });
         let Some(clearing) = Self::cross(bids.iter().copied(), sellers, matches) else { return };
         books[good].guess = clearing;
         for &((bid, buyer), (ask, seller)) in matches.iter() {

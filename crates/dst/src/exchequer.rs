@@ -19,17 +19,37 @@ type Matches<B, A> = Vec<(u64, B, u64, A)>;
 /// Money: auctions, taxes, and transfers, found by search instead of by formula.
 impl Oracle {
     pub(crate) fn exchange(&mut self, market: Market, engine: &Simulation, flows: &mut Flows) {
+        let before = self.firms.clone();
         for _ in 0..market.rounds {
             for good in self.goods.clone() {
                 self.auction(market, good, engine, flows);
             }
         }
-        if self.config.industry.is_some() {
+        if let Some(industry) = self.config.industry {
+            for (number, firm) in before.into_iter().enumerate() {
+                if industry.adjustment == 0 || firm.stock == 0 {
+                    continue;
+                }
+                let asked = self.asking(number);
+                let step = Self::percent(asked, industry.adjustment).max(1);
+                let is_sold_out = self.firms[number].stock == 0;
+                self.firms[number].ask = match (is_sold_out, asked > step) {
+                    (true, _) => asked + step,
+                    (false, true) => asked - step,
+                    (false, false) => 1,
+                };
+            }
             for good in self.goods.clone() {
                 let average = flows.revenue[good].checked_div(flows.sold[good]);
                 self.prices[good] = average.unwrap_or(Self::reduced(self.prices[good]));
             }
         }
+    }
+
+    /// What a firm wants for a unit: its own price once it has one.
+    fn asking(&self, number: usize) -> u64 {
+        let own = self.firms[number].ask;
+        if own > 0 { own } else { Self::reduced(self.prices[self.product(number)]).max(1) }
     }
 
     /// A price less a tenth of it.
@@ -113,7 +133,7 @@ impl Oracle {
         for number in (0..self.firms.len()).filter(|&number| self.product(number) == good) {
             let id = u32::try_from(number).expect("few firms");
             let draw = u64::MAX - engine.draw(Purpose::Industry, id);
-            let ask = Self::reduced(self.prices[good]).max(1);
+            let ask = self.asking(number);
             // Everyone buys at most one unit, and one more can bound the price.
             for unit in 0..self.firms[number].stock.min(people + 1) {
                 asks.insert((ask, (true, unit, draw, u32::MAX - id)), Seller::Firm(number));

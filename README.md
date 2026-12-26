@@ -43,7 +43,7 @@ death, births paid for by parents, inheritance, bilateral barter at whole-unit
 prices, money, uniform-price and discriminatory call auctions, taxes on sales,
 income, wealth and estates, universal or targeted transfers paid from a real
 treasury, money creation, firms that hire at a labor auction, invest, and can
-automate, a bank that lends by creating money and can fail, votes on an income
+automate, set their own prices, open and close, a bank that lends by creating money and can fail, votes on an income
 tax, audited accounts of goods, capital, money and debt, snapshots,
 replay, paired experiments, sweeps, inequality, welfare and mobility statistics,
 and Parquet output. Python bindings offer batches of worlds, Gymnasium and
@@ -56,8 +56,8 @@ Not started: public goods, credit between agents, and several jurisdictions.
 Other limits: agents decide only where to go, how much to value money, and what
 to demand on a sale, and barter and have children by rule; all founders start
 at age zero, nobody replaces the dead in a world without births, and the
-auctions ignore distance. Firms follow fixed rules, never enter or exit, and
-make the same goods as the land.
+auctions ignore distance. Firms follow simple rules, cannot merge or borrow to
+invest, and make the same goods as the land.
 
 ## Python
 

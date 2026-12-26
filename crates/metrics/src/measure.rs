@@ -18,6 +18,8 @@ pub struct Metrics {
     pub treasury: u64,
     /// Flat rate or lowest bracket of the income tax in force, as a fraction.
     pub income_tax_rate: f64,
+    /// Firms in business.
+    pub firms: u32,
     /// Money firms hold.
     pub tills: u64,
     /// Goods firms hold.
@@ -87,6 +89,7 @@ impl Metrics {
         };
         let goods = 1 + usize::from(config.spice.is_some());
         for (number, firm) in simulation.firms().iter().enumerate() {
+            row.firms += u32::from(firm.capital > 0);
             row.tills += firm.cash;
             row.stocks[number % goods] += firm.stock;
             row.capital += firm.capital;
@@ -144,6 +147,7 @@ impl Metrics {
             available,
             treasury: 0,
             income_tax_rate: 0.0,
+            firms: 0,
             tills: 0,
             stocks: [0; 2],
             capital: 0,

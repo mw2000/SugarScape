@@ -70,6 +70,10 @@ pub struct Money {
     pub takings: u64,
     /// Firms to their owners.
     pub dividends: u64,
+    /// Founders to their new firms.
+    pub staked: u64,
+    /// Closing firms to their owners.
+    pub refunded: u64,
     /// Firms to the bank.
     pub interest: u64,
     /// The bank to everyone.
@@ -111,8 +115,14 @@ pub struct Flows {
     pub supplied: Basket,
     /// Goods turned into capital.
     pub invested: Basket,
+    /// Founders' goods turned into the capital of new firms.
+    pub staked: Basket,
+    /// Closing firms' goods to their owners. A transfer.
+    pub refunded: Basket,
     /// Sink: capital worn out.
     pub worn: u64,
+    /// Sink: capital of closing firms.
+    pub scrapped: u64,
     /// Money buyers paid sellers for each good, before tax. A transfer.
     pub revenue: Basket,
     /// Public accounts and estates.
@@ -125,6 +135,10 @@ pub struct Flows {
     pub deaths: u32,
     /// Agents that worked for a firm.
     pub employed: u32,
-    /// Firms that could not pay interest.
+    /// Firms that could not pay interest, or closed in debt.
     pub bankruptcies: u32,
+    /// Firms founded.
+    pub founded: u32,
+    /// Firms closed by their owners.
+    pub closed: u32,
 }

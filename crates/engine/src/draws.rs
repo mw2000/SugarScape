@@ -31,6 +31,8 @@ pub enum Purpose {
     Industry = 14,
     /// Who takes over a firm without an heir. The entity is the firm.
     Succession = 15,
+    /// Precedence among those who can found a firm.
+    Founding = 16,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

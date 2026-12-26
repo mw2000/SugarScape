@@ -98,7 +98,8 @@ impl Case {
         Industry {
             firms: random.within(1, agents.min(5)),
             cash: random.below(3) * random.below(200),
-            capital: random.within(1, 200),
+            // Only cheap firms find founders in poor worlds.
+            capital: if random.below(2) == 0 { random.within(1, 4) } else { random.within(1, 200) },
             productivity: random.within(1, 100_000),
             depreciation: match random.below(4) {
                 0 => 0,
@@ -111,6 +112,12 @@ impl Case {
                 _ => random.within(1, Government::WHOLE),
             },
             arrival: random.below(20),
+            adjustment: match random.below(4) {
+                0 | 1 => 0,
+                2 => random.within(1, 2_000),
+                _ => random.within(1, Government::WHOLE),
+            },
+            patience: if random.below(2) == 0 { 0 } else { random.within(1, 15) },
         }
     }
 

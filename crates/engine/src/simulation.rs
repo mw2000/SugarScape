@@ -51,6 +51,8 @@ pub struct Simulation {
     pub(crate) bids: Vec<Order>,
     /// Least wage and rank of everyone looking for work, best first.
     pub(crate) asks: Vec<Order>,
+    /// Per firm: goods it had when the auctions began.
+    pub(crate) offered: Vec<u64>,
     /// Orders for each good.
     pub(crate) books: [Book; 2],
     /// Bids with the asks they meet, in an auction.
@@ -117,9 +119,8 @@ impl Simulation {
             let found = |owner| Firm {
                 owner: Some(owner),
                 cash: industry.cash.into(),
-                stock: 0,
                 capital: industry.capital.into(),
-                debt: 0,
+                ..Firm::default()
             };
             (0..industry.firms).map(found).collect()
         });
@@ -158,6 +159,7 @@ impl Simulation {
             view: Default::default(),
             bids: Vec::new(),
             asks: Vec::new(),
+            offered: Vec::new(),
             books: Default::default(),
             matches: Vec::new(),
             wishes: Vec::new(),
@@ -312,7 +314,10 @@ impl Simulation {
             self.treasury += flows.money.sales_tax;
         }
         if let Some(industry) = self.config.industry.filter(|_| !self.agents.is_empty()) {
-            self.reckon(industry.cash, &mut flows);
+            self.reckon(industry, &mut flows);
+            if industry.patience > 0 {
+                self.found(industry, next, &mut flows);
+            }
         }
         if self.config.government.as_ref().is_some_and(|g| next.is_multiple_of(g.period)) {
             self.govern(&mut flows);
@@ -519,13 +524,22 @@ impl Simulation {
                 "land does not reconcile for good {good}: {flows:?}"
             );
             assert_eq!(
-                opening.hands[good] + flows.harvested[good] + flows.supplied[good],
-                closing.hands[good] + flows.consumed[good] + flows.expired[good],
+                opening.hands[good]
+                    + flows.harvested[good]
+                    + flows.supplied[good]
+                    + flows.refunded[good],
+                closing.hands[good]
+                    + flows.consumed[good]
+                    + flows.expired[good]
+                    + flows.staked[good],
                 "hands do not reconcile for good {good}: {flows:?}"
             );
             assert_eq!(
                 opening.stocks[good] + flows.produced[good],
-                closing.stocks[good] + flows.supplied[good] + flows.invested[good],
+                closing.stocks[good]
+                    + flows.supplied[good]
+                    + flows.invested[good]
+                    + flows.refunded[good],
                 "firms' stocks do not reconcile for good {good}: {flows:?}"
             );
         }
@@ -535,13 +549,13 @@ impl Simulation {
         let accounts = [
             (
                 "capital",
-                opening.capital + flows.invested.iter().sum::<u64>(),
-                closing.capital + flows.worn,
+                opening.capital + flows.invested.iter().chain(&flows.staked).sum::<u64>(),
+                closing.capital + flows.worn + flows.scrapped,
             ),
             (
                 "cash",
-                opening.cash[0] + money.transferred + earned,
-                closing.cash[0] + receipts + money.lost + money.takings,
+                opening.cash[0] + money.transferred + earned + money.refunded,
+                closing.cash[0] + receipts + money.lost + money.takings + money.staked,
             ),
             (
                 "the treasury",
@@ -550,8 +564,13 @@ impl Simulation {
             ),
             (
                 "firms' cash",
-                opening.cash[1] + money.takings + money.lent,
-                closing.cash[1] + money.wages + money.dividends + money.interest + money.repaid,
+                opening.cash[1] + money.takings + money.lent + money.staked,
+                closing.cash[1]
+                    + money.wages
+                    + money.dividends
+                    + money.interest
+                    + money.repaid
+                    + money.refunded,
             ),
             (
                 "the vault",

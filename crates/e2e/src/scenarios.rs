@@ -53,6 +53,8 @@ cash = 0
 capital = 60
 automation = 500
 arrival = 12
+adjustment = 1000
+patience = 4
 
 [world.credit]
 reserve = 4000
@@ -197,6 +199,8 @@ impl Scenarios {
             ("produced", flows.produced),
             ("supplied", flows.supplied),
             ("invested", flows.invested),
+            ("staked", flows.staked),
+            ("refunded", flows.refunded),
         ]
     }
 
@@ -223,7 +227,13 @@ impl Scenarios {
             ("repaid", money.repaid),
             ("covered", money.covered),
             ("defaulted", money.defaulted),
+            ("staked", money.staked),
+            ("refunded", money.refunded),
             ("worn", flows.worn),
+            ("scrapped", flows.scrapped),
+            ("founded", flows.founded.into()),
+            ("closed", flows.closed.into()),
+            ("firms", simulation.firms().iter().filter(|firm| firm.owner.is_some()).count() as u64),
             ("employed", flows.employed.into()),
             ("bankruptcies", flows.bankruptcies.into()),
             ("vault", simulation.bank().vault),

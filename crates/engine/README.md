@@ -11,8 +11,8 @@ The engine reads no clock, disk, environment, or ambient randomness, and starts
 no thread. Neither the number nor the timing of lent threads reaches a result. It emits
 tracing spans but installs no subscriber: `step`, `snapshot`, `fingerprint`,
 and `restore` at debug, and the phases `renew`, `propose`, `employ`, `claim`,
-`settle`, `bequeath`, `trade`, `breed`, `exchange`, `reckon`, `govern`, and
-`audit` at trace.
+`settle`, `bequeath`, `trade`, `breed`, `exchange`, `reckon`, `found`, `govern`,
+and `audit` at trace.
 
 Every tick recounts all goods, capital, money, and debt, by who holds them, and
 panics if any account does not reconcile with the recorded flows. Limits on

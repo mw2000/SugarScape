@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sugarscape_engine::{Agent, Credit, Flows, Industry, Purpose, Simulation};
+use sugarscape_engine::{Agent, Credit, Firm, Flows, Industry, Purpose, Simulation};
 
 use crate::Oracle;
 
@@ -20,15 +20,19 @@ impl Oracle {
                 asks.insert((wage, (u64::MAX - draw, u32::MAX - agent.id)), agent.id);
             }
         }
+        self.seekers = asks.keys().map(|key| key.0).collect();
+        let is_open = |number: &u32| self.firms[*number as usize].owner.is_some();
+        let numbers = 0..u32::try_from(self.firms.len()).expect("few firms");
+        let open: Vec<u32> = numbers.filter(is_open).collect();
         let owed: u64 = self.firms.iter().map(|firm| firm.debt).sum();
         let mut bids = BTreeMap::new();
-        for number in 0..industry.firms {
+        for &number in &open {
             let firm = self.firms[number as usize];
             let price = self.prices[self.product(number as usize)];
             let credit = self.config.credit.map_or(0, |credit| {
                 let supported = self.bank.vault.min(credit.reserve.into());
                 let supported = supported * u64::from(credit.leverage);
-                let room = supported.saturating_sub(owed) / u64::from(industry.firms);
+                let room = supported.saturating_sub(owed) / open.len() as u64;
                 let pledge = u128::from(firm.capital * price) * u128::from(credit.collateral);
                 let pledge = u64::try_from(pledge / 10_000).expect("small worlds");
                 room.min(pledge.saturating_sub(firm.debt))
@@ -137,6 +141,10 @@ impl Oracle {
             firm.stock -= step;
             flows.invested[good] += step;
         }
+        if industry.patience > 0 && firm.owner.is_some() {
+            let has_grown = firm.capital > self.firms[number].capital;
+            firm.idle = if has_grown { 0 } else { firm.idle + 1 };
+        }
         self.firms[number] = firm;
     }
 
@@ -144,6 +152,9 @@ impl Oracle {
     pub(crate) fn settle(&mut self, industry: Industry, engine: &Simulation, flows: &mut Flows) {
         for number in 0..self.firms.len() {
             let mut firm = self.firms[number];
+            if firm.owner.is_none() {
+                continue;
+            }
             let rate = self.config.credit.map_or(0, |credit| credit.interest);
             let due = (firm.debt * u64::from(rate)).div_ceil(10_000);
             if due > firm.cash {
@@ -158,6 +169,7 @@ impl Oracle {
                 (firm.cash, firm.debt) = (0, 0);
                 firm.owner = self.winner(number, engine);
                 self.firms[number] = firm;
+                self.retire(industry, number, flows);
                 continue;
             }
             firm.cash -= due;
@@ -176,7 +188,11 @@ impl Oracle {
             firm.cash -= profit;
             flows.money.dividends += profit;
             self.pay(firm.owner.expect("an owner"), profit);
+            if profit > 0 {
+                firm.idle = 0;
+            }
             self.firms[number] = firm;
+            self.retire(industry, number, flows);
         }
         if let Some(Credit { reserve, .. }) = self.config.credit {
             let everyone: Vec<u32> = self.agents.keys().copied().collect();
@@ -189,6 +205,100 @@ impl Oracle {
                 }
             }
         }
+    }
+
+    /// Wind a firm up if it has neither paid its owner nor grown for as many ticks as an owner waits.
+    fn retire(&mut self, industry: Industry, number: usize, flows: &mut Flows) {
+        let mut firm = self.firms[number];
+        if industry.patience == 0 || firm.idle != industry.patience {
+            return;
+        }
+        while firm.cash > 0 && firm.debt > 0 {
+            firm.cash -= 1;
+            firm.debt -= 1;
+            flows.money.repaid += 1;
+        }
+        if firm.debt > 0 {
+            flows.bankruptcies += 1;
+            flows.money.defaulted += firm.debt;
+            let covered = firm.debt.min(self.bank.vault);
+            flows.money.covered += covered;
+            self.bank.vault -= covered;
+            self.bank.deficit += firm.debt - covered;
+        }
+        let good = self.product(number);
+        let owner = self.agents.get_mut(&firm.owner.expect("an owner")).expect("alive");
+        owner.cash += firm.cash;
+        owner.wealth[good] += firm.stock;
+        flows.money.refunded += firm.cash;
+        flows.refunded[good] += firm.stock;
+        flows.scrapped += firm.capital;
+        flows.closed += 1;
+        self.firms[number] =
+            Firm { owner: None, cash: 0, stock: 0, capital: 0, debt: 0, ask: 0, idle: 0 };
+    }
+
+    /// Let someone open a firm for each good if it promises to return its capital in time.
+    pub(crate) fn launch(&mut self, industry: Industry, engine: &Simulation, flows: &mut Flows) {
+        for good in self.goods.clone() {
+            let price = self.prices[good];
+            if industry.patience == 0 || price == 0 || !self.promises(industry, price, flows) {
+                continue;
+            }
+            let mut number = good;
+            while self.firms.get(number).is_some_and(|firm| firm.owner.is_some()) {
+                number += self.goods.len();
+            }
+            let capital = u64::from(industry.capital);
+            let founder = self
+                .agents
+                .values()
+                .filter(|agent| {
+                    let left = agent.wealth[good].checked_sub(capital);
+                    let is_fed = left.is_some_and(|left| left > agent.metabolism[good].into());
+                    is_fed && agent.cash >= industry.cash.into()
+                })
+                .map(|agent| (engine.draw(Purpose::Founding, agent.id), agent.id))
+                .max();
+            let Some((_, id)) = founder else { continue };
+            let founder = self.agents.get_mut(&id).expect("alive");
+            founder.cash -= u64::from(industry.cash);
+            founder.wealth[good] -= capital;
+            flows.money.staked += u64::from(industry.cash);
+            flows.staked[good] += capital;
+            flows.founded += 1;
+            let closed =
+                Firm { owner: None, cash: 0, stock: 0, capital: 0, debt: 0, ask: 0, idle: 0 };
+            while self.firms.len() <= number {
+                self.firms.push(closed);
+            }
+            let cash = industry.cash.into();
+            self.firms[number] = Firm { owner: Some(id), cash, capital, ..closed };
+        }
+    }
+
+    /// Whether the profit of the best affordable crew, over an owner's patience, covers what a
+    /// new firm's capital costs. Counted in hundred-millionths of money.
+    fn promises(&self, industry: Industry, price: u64, flows: &Flows) -> bool {
+        // Without a wage, whoever looked for work and asked least would set it.
+        let wage = if flows.employed > 0 {
+            flows.money.wages / u64::from(flows.employed)
+        } else {
+            self.seekers.first().copied().unwrap_or(0)
+        };
+        let capital = u64::from(industry.capital);
+        let value = |crew: u64| u128::from(price) * self.output(industry, crew, capital);
+        let is_worth = |&crew: &u64| {
+            let gain = u128::from(price)
+                * (self.output(industry, crew, capital) - self.output(industry, crew - 1, capital));
+            gain >= u128::from(wage) * 100_000_000 && crew * wage <= industry.cash.into()
+        };
+        let crew = (1..=self.seekers.len() as u64).take_while(is_worth).last().unwrap_or(0);
+        let worn = Self::percent(capital, industry.depreciation);
+        let cost = 100_000_000 * u128::from(wage * crew + price * worn);
+        value(crew) >= cost
+            && (value(crew) - cost) * u128::from(industry.patience)
+                >= 100_000_000 * u128::from(price * capital)
     }
 
     /// Find new owners for the firms of the dead.

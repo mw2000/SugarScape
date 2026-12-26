@@ -42,10 +42,10 @@ impl Targets {
     /// Size of an agent in a snapshot.
     const AGENT_BYTES: usize = 76;
     /// Size of everything before the land.
-    const HEADER_BYTES: usize = 312;
+    const HEADER_BYTES: usize = 324;
     /// Size of a firm in a snapshot.
-    const FIRM_BYTES: usize = 36;
-    const CORPUS: [&str; 11] = [
+    const FIRM_BYTES: usize = 48;
+    const CORPUS: [&str; 12] = [
         include_str!("../../../experiments/inequality.toml"),
         include_str!("../../../experiments/geography.toml"),
         include_str!("../../../experiments/drought.toml"),
@@ -57,6 +57,7 @@ impl Targets {
         include_str!("../../../experiments/credit.toml"),
         include_str!("../../../experiments/automation.toml"),
         include_str!("../../../experiments/governance.toml"),
+        include_str!("../../../experiments/competition.toml"),
     ];
 
     /// Attack each target once.
@@ -122,14 +123,16 @@ impl Targets {
                 &mut industry.depreciation,
                 &mut industry.automation,
                 &mut industry.arrival,
+                &mut industry.adjustment,
+                &mut industry.patience,
                 &mut credit.reserve,
                 &mut credit.leverage,
                 &mut credit.interest,
                 &mut credit.collateral,
                 &mut vote.step,
             ];
-            let choice = random.below(42) as usize;
-            *fields.into_iter().nth(choice).expect("forty-two fields") = value;
+            let choice = random.below(44) as usize;
+            *fields.into_iter().nth(choice).expect("forty-four fields") = value;
             let [low_rate, high_from, high_rate] = brackets;
             government.income_tax = vec![[0, low_rate], [high_from, high_rate]];
             government.vote = (random.below(4) == 0).then_some(vote);
@@ -207,8 +210,8 @@ impl Targets {
                 }
                 // Copy one setting over another, or move the treasury.
                 4 if random.below(2) == 0 => {
-                    let from = random.below(78) as usize * 4;
-                    let to = random.below(78) as usize * 4;
+                    let from = random.below(81) as usize * 4;
+                    let to = random.below(81) as usize * 4;
                     if from.max(to) + 4 <= bytes.len() {
                         bytes.copy_within(from..from + 4, to);
                     }
@@ -255,7 +258,8 @@ impl Targets {
             // No crew exceeds the map, and no machines exceed the limit on capital.
             let work = cells + u128::from(Config::CAPITAL_MAX);
             let most = u128::from(industry.productivity) * work.isqrt() * 65 / 10_000 + 1;
-            grown += most * u128::from(industry.firms) * u128::from(simulation.tick());
+            let firms = if industry.patience > 0 { Config::FIRMS_MAX } else { industry.firms };
+            grown += most * u128::from(firms) * u128::from(simulation.tick());
         }
         let source = grown + u128::from(config.agents) * u128::from(config.wealth);
         for good in 0..2 {
@@ -278,7 +282,20 @@ impl Targets {
         assert!(held <= money + founded + owed, "money came from nowhere");
         assert!(bank.vault == 0 || bank.deficit == 0, "a failed bank has money");
         assert!(config.credit.is_some() || owed == 0, "debt without a bank");
+        let industry = config.industry.unwrap_or_default();
+        assert!(config.industry.is_none() || firms.len() >= industry.firms as usize, "lost firms");
+        let line = config.credit.map_or(0, |c| u128::from(c.reserve) * u128::from(c.leverage));
+        let dearest = if industry.adjustment > 0 { 2 * (money + founded + line) + 1 } else { 0 };
+        let patience = industry.patience;
         for firm in firms {
+            assert!(u128::from(firm.ask) <= dearest, "a price nobody could have paid");
+            let limit = if agents.is_empty() { patience + 1 } else { patience.max(1) };
+            assert!(firm.idle < limit, "an owner kept a firm for too long");
+            if patience > 0 && firm.owner.is_none() && firm.capital == 0 {
+                let left = [firm.cash, firm.stock, firm.debt, firm.ask];
+                assert_eq!(left, [0; 4], "a closed firm holds something");
+                continue;
+            }
             let is_owned = agents.iter().any(|agent| Some(agent.id) == firm.owner);
             assert_eq!(is_owned, !agents.is_empty(), "a firm without a living owner");
             assert!(firm.capital > 0, "a firm without capital");
@@ -291,7 +308,7 @@ impl Targets {
     }
 
     fn experiment(case: &mut Case, random: &mut Random) {
-        let mut text = Self::CORPUS[random.below(11) as usize].as_bytes().to_vec();
+        let mut text = Self::CORPUS[random.below(12) as usize].as_bytes().to_vec();
         for _ in 0..random.within(1, 4) {
             let length = u32::try_from(text.len()).expect("small files");
             let (a, b) = (random.below(length) as usize, random.below(length) as usize);

@@ -188,6 +188,8 @@ impl Config {
             (industry.depreciation < whole, "depreciation out of range"),
             (industry.automation <= whole, "automation out of range"),
             (industry.arrival <= Self::TICKS_MAX, "arrival out of range"),
+            (industry.adjustment <= whole, "adjustment out of range"),
+            (industry.patience <= Self::TICKS_MAX, "patience out of range"),
             (within(credit.reserve, Self::RESERVE_MAX), "reserve out of range"),
             (within(credit.leverage, Self::LEVERAGE_MAX), "leverage out of range"),
             (credit.interest <= whole, "interest out of range"),

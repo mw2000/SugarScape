@@ -26,6 +26,12 @@ pub struct Industry {
     pub automation: u32,
     /// Completed ticks from which capital can work by itself.
     pub arrival: u32,
+    /// Share by which a firm moves its own price each tick. Zero makes all firms ask a tenth less
+    /// than the last price.
+    pub adjustment: u32,
+    /// Ticks without a dividend or growth after which an owner closes a firm, and within which a
+    /// new firm must earn back its capital. Zero keeps the number of firms fixed.
+    pub patience: u32,
 }
 
 impl Default for Industry {
@@ -38,6 +44,8 @@ impl Default for Industry {
             depreciation: 500,
             automation: 0,
             arrival: 0,
+            adjustment: 0,
+            patience: 0,
         }
     }
 }
@@ -57,16 +65,48 @@ impl Industry {
         u64::try_from(square.isqrt()).expect("the limits bound output")
     }
 
+    /// Most firms there can ever be at once.
+    pub(crate) fn firms_max(&self) -> u32 {
+        if self.patience > 0 { Config::FIRMS_MAX } else { self.firms }
+    }
+
+    /// Whether a new firm would earn back the capital put into it before its founder gives up,
+    /// at today's price and wage and with the best crew it can pay from its own cash.
+    fn pays_back(&self, price: u64, wage: u64, people: u64, tick: u32) -> bool {
+        let capital = self.capital.into();
+        let mut recruiter = Recruiter {
+            number: 0,
+            price,
+            budget: self.cash.into(),
+            capital,
+            crew: 0,
+            parts: self.parts(0, capital, tick),
+            limit: u64::MAX,
+        };
+        let (mut crew, mut parts) = (0, recruiter.parts);
+        while crew < people && recruiter.advance(*self, tick) >= wage {
+            (crew, parts) = (recruiter.crew, recruiter.parts);
+        }
+        let scale = u128::from(Self::SCALE);
+        let worn = Government::share(capital, self.depreciation);
+        let cost =
+            scale * (u128::from(wage) * u128::from(crew) + u128::from(price) * u128::from(worn));
+        let profit = (u128::from(price) * u128::from(parts)).saturating_sub(cost);
+        profit * u128::from(self.patience) >= scale * u128::from(price) * u128::from(capital)
+    }
+
     /// Most units one firm can make in a tick in a world of this size.
     pub(crate) fn output_max(&self, cells: u32) -> u64 {
         self.parts(cells.into(), Config::CAPITAL_MAX.into(), Config::TICKS_MAX) / Self::SCALE
     }
 }
 
-/// One firm. Its number decides what it makes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One firm. Its number decides what it makes. A closed firm leaves all zeros and no owner, and
+/// its number to the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Firm {
-    /// Living agent who receives the profit. Nobody only when nobody is alive.
+    /// Living agent who receives the profit. Nobody only for a closed firm, or when nobody is
+    /// alive.
     pub owner: Option<u32>,
     /// Money held.
     pub cash: u64,
@@ -76,6 +116,11 @@ pub struct Firm {
     pub capital: u64,
     /// Money owed to the bank.
     pub debt: u64,
+    /// Least money the firm takes for a unit. Zero until it has set its own price.
+    pub ask: u64,
+    /// Ticks since the firm last paid a dividend or ended a tick with more capital. Only counted
+    /// where owners lose patience.
+    pub idle: u32,
 }
 
 /// A firm while it bids for one worker after another.
@@ -122,7 +167,8 @@ impl Simulation {
         self.rank(Purpose::Labor);
         let draws = Draws(self.config.seed);
         self.turns.clear();
-        self.turns.extend(0..industry.firms);
+        let open = (0..).zip(&self.firms).filter(|(_, firm)| firm.owner.is_some());
+        self.turns.extend(open.map(|(number, _)| number));
         self.turns.sort_unstable_by_key(|&firm| {
             Reverse((draws.value(Purpose::Industry, self.tick, firm), firm))
         });
@@ -139,7 +185,10 @@ impl Simulation {
         parts.for_each(|part| asks.extend(part));
         asks.sort_unstable();
         self.asks = asks;
-        self.bid_for_labor(industry);
+        self.bids.clear();
+        if !self.turns.is_empty() {
+            self.bid_for_labor(industry);
+        }
 
         let Self { agents, firms, order, bids, asks, matches, employed, crews, .. } = self;
         employed.clear();
@@ -191,11 +240,10 @@ impl Simulation {
     /// A firm's next bid is never above its last, so the best bid left is always some firm's next.
     fn bid_for_labor(&mut self, industry: Industry) {
         let Self { config, firms, bids, asks, turns, prices, .. } = self;
-        bids.clear();
         // Everyone gets the same part of what the bank can still lend.
         let room = config.credit.map_or(0, |credit| {
             let loans = firms.iter().map(|firm| firm.debt).sum::<u64>();
-            self.bank.capacity(credit).saturating_sub(loans) / u64::from(industry.firms)
+            self.bank.capacity(credit).saturating_sub(loans) / turns.len() as u64
         });
         let mut recruiters: Vec<Recruiter> = turns
             .iter()
@@ -240,6 +288,7 @@ impl Simulation {
             let made = industry.parts(crew, firm.capital, self.tick) / Industry::SCALE;
             firm.stock += made;
             flows.produced[good] += made;
+            let (opening, is_open) = (firm.capital, firm.owner.is_some());
             let worn = Government::share(firm.capital, industry.depreciation);
             firm.capital -= worn;
             flows.worn += worn;
@@ -253,6 +302,9 @@ impl Simulation {
                 firm.stock -= added;
                 firm.capital += added;
                 flows.invested[good] += added;
+            }
+            if industry.patience > 0 && is_open {
+                firm.idle = if firm.capital > opening { 0 } else { firm.idle + 1 };
             }
         }
     }
@@ -283,6 +335,46 @@ impl Simulation {
         }
         for (_, number) in vacant {
             self.firms[number].owner = self.lot(number);
+        }
+    }
+
+    /// Found at most one firm for each good, if it pays, with the money and goods of someone who
+    /// can spare them, by lot.
+    #[instrument(level = "trace", skip_all)]
+    pub(crate) fn found(&mut self, industry: Industry, next: u32, flows: &mut Flows) {
+        // Without a wage, the cheapest worker would come for what they asked.
+        let least = self.asks.first().map_or(0, |ask| ask.0);
+        let wage = flows.money.wages.checked_div(flows.employed.into()).unwrap_or(least);
+        let (cash, capital) = (u64::from(industry.cash), u64::from(industry.capital));
+        for good in 0..self.config.goods() {
+            let price = self.prices[good];
+            let is_closed =
+                |&number: &usize| self.firms.get(number).is_none_or(|f| f.owner.is_none());
+            let number = (good..).step_by(self.config.goods()).find(is_closed).expect("a number");
+            if number >= Config::FIRMS_MAX as usize
+                || price == 0
+                || !industry.pays_back(price, wage, self.asks.len() as u64, next)
+            {
+                continue;
+            }
+            let draws = Draws(self.config.seed);
+            let able = self.agents.iter_mut().filter(|agent| {
+                agent.cash >= cash
+                    && agent.wealth[good] > capital + u64::from(agent.metabolism[good])
+            });
+            let founder = able.max_by_key(|agent| {
+                (draws.value(Purpose::Founding, self.tick, agent.id), agent.id)
+            });
+            let Some(founder) = founder else { continue };
+            founder.cash -= cash;
+            founder.wealth[good] -= capital;
+            flows.money.staked += cash;
+            flows.staked[good] += capital;
+            flows.founded += 1;
+            if number >= self.firms.len() {
+                self.firms.resize(number + 1, Firm::default());
+            }
+            self.firms[number] = Firm { owner: Some(founder.id), cash, capital, ..Firm::default() };
         }
     }
 
