@@ -63,6 +63,57 @@ shocks and tax policy. In an arm, `"government.transfer" = 0` changes one settin
 [`experiments/`](experiments) are examples, and
 [their notes](experiments/README.md) hold the results.
 
+Besides those tables a file sets `version = 1`, a `name`, `ticks` up to 100,000, the first `seed`, and
+`replications` up to 10,000 consecutive seeds, and may set `branch` and `checkpoint`, the ticks between
+recorded fingerprints (50). An arm has a `name`, a `world`, and `shocks = [{ tick = 100, amount = 4 }]`,
+the sugar removed per cell. The keys of `[world]` are the fields of the engine's `Config`, explained in
+its Rust documentation and by `help(ss.World)` in Python, with the same names. Two commands print the
+reference from the code:
+
+```sh
+target/release/sugarscape        # every command and option
+python -c "import json, sugarscape as ss; print(json.dumps(ss.defaults(), indent=1))"  # every setting
+```
+
+## Use it from Rust
+
+The engine is a library without IO. [`crates/engine`](crates/engine/README.md) shows a world stepped,
+saved, and restored, and `cargo doc --open -p sugarscape-engine` documents every type. Until it is
+published, depend on it from Git:
+
+```toml
+sugarscape-engine = { git = "https://github.com/mw2000/sugarscape" }
+```
+
+## What is guaranteed to repeat
+
+A world is a function of its settings, its seed, and the model version (`ss.MODEL_VERSION`, now 6).
+On any 64-bit little-endian machine, the same three give the same history, bit for bit and at every
+tick:
+
+- with any number of workers or threads, and from Python or the command line, which share one
+  experiment code;
+- after a snapshot is restored, and in every arm of a branched study up to the branch;
+- for every other random decision when one setting changes, since each kind of draw has a key of its
+  own. Two arms of a seed therefore start from the same map, places, and traits unless they differ in
+  those settings.
+
+`sugarscape replay` reruns an arm from its manifest and names the first interval where a fingerprint
+differs. DST, fuzzing, E2E, and the checks of the Python package test these promises on every push. Not promised: the same history after
+a change of model version, which a change that alters any history must make; snapshots that a
+different version can read; and the last digits of floating-point statistics on another platform,
+although every count and sum behind them is an exact integer. To let others repeat a result, give the
+commit, the model version, and the experiment file or script; a study from the command line also keeps
+a manifest per arm. In Python, `Economy.fingerprint` hashes the whole state:
+
+```python
+import sugarscape as ss
+
+once = ss.Economy(seed=3, agents=400).run(100)
+twice = ss.Economy(seed=3, agents=400).run(40).run(60)
+assert once.fingerprint == twice.fingerprint
+```
+
 ## What exists
 
 Working: bounded and toroidal grids, two-peak and scattered landscapes, one or
@@ -148,7 +199,7 @@ in `NumPy`.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md): the rules of a tick, and why.
 - [`models/`](models/README.md): three published models, and how closely they are reproduced.
 - [`ROADMAP.md`](ROADMAP.md): what comes next, and what limits today's results.
-- [`CONTRIBUTING.md`](CONTRIBUTING.md): checks and conventions.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): checks, conventions, and how to add a mechanism.
 - [`research/literature.md`](research/literature.md): sources and comparisons.
 - [`research/counterfactual.md`](research/counterfactual.md): parallel simulation, cloning, and why branches copy whole worlds.
 - [`CITATION.cff`](CITATION.cff): how to cite. Name the commit you ran, since rules change between versions.

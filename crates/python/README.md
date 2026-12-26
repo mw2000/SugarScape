@@ -40,6 +40,7 @@ keep.run(100), abolish.run(100)  # the same past, another policy
 Settings have the names of `[world]` in an [experiment file][experiments]. `help(ss.World)`,
 `help(ss.Government)`, `help(ss.Market)`, `help(ss.Industry)`, and `help(ss.Credit)` explain them,
 and `ss.defaults()` lists their defaults. Rates are in basis points: 10,000 is one hundred percent.
+`python -m pydoc sugarscape` prints the reference of every class and function from their docstrings.
 
 ## Many economies
 
