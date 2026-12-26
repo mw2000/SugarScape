@@ -653,10 +653,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarscape-classics"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "sugarscape-engine",
+]
+
+[[package]]
 name = "sugarscape-dst"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "sugarscape-classics",
  "sugarscape-engine",
  "sugarscape-learning",
 ]
@@ -688,6 +697,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "sugarscape-classics",
  "sugarscape-engine",
  "sugarscape-metrics",
  "toml",
@@ -733,6 +743,7 @@ dependencies = [
  "pyo3",
  "serde",
  "serde_json",
+ "sugarscape-classics",
  "sugarscape-engine",
  "sugarscape-experiments",
  "sugarscape-learning",

@@ -186,6 +186,18 @@ impl Metrics {
         if b > 0.0 { ((a * sugar.ln() + b * spice.ln()) / (a + b)).exp() } else { sugar }
     }
 
+    /// Gini coefficient of values in increasing order. Zero for nobody and for nothing.
+    #[must_use]
+    pub fn gini_of(sorted: &[u64]) -> f64 {
+        concentration(sorted).1
+    }
+
+    /// One count as a fraction of another. Zero of nothing is zero.
+    #[must_use]
+    pub fn ratio(part: u64, whole: u64) -> f64 {
+        approximate(part.into()) / approximate(whole.max(1).into())
+    }
+
     /// Units of all goods gathered from the land and made by firms: total production.
     #[must_use]
     pub fn harvest(&self) -> f64 {

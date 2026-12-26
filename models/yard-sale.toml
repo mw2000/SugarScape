@@ -1,0 +1,20 @@
+# Bets of 2% of the poorer one's money on a fair coin, with a tax on all money that is paid back in equal
+# parts. One unit of the theory's time is 1 / 0.02^2 = 2,500 ticks, so a tax of 400 millionths is tau = 1.
+version = 1
+ticks = 60000
+settle = 30000
+every = 500
+seed = 1
+replications = 10
+
+[[arms]]
+name = "tau-0-2"
+exchange = { people = 10000, money = 1000000, rule = { stake = 200 }, tax = 80 }
+
+[[arms]]
+name = "tau-1"
+exchange = { people = 10000, money = 1000000, rule = { stake = 200 }, tax = 400 }
+
+[[arms]]
+name = "tau-5"
+exchange = { people = 10000, money = 1000000, rule = { stake = 200 }, tax = 2000 }

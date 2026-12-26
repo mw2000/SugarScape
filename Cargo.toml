@@ -14,6 +14,7 @@ sugarscape-dst = { path = "crates/dst" }
 sugarscape-engine = { path = "crates/engine" }
 sugarscape-metrics = { path = "crates/metrics" }
 sugarscape-learning = { path = "crates/learning" }
+sugarscape-classics = { path = "crates/classics" }
 sugarscape-experiments = { path = "crates/experiments" }
 
 toml = "1"

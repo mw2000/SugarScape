@@ -33,14 +33,26 @@ pub enum Purpose {
     Succession = 15,
     /// Precedence among those who can found a firm.
     Founding = 16,
+    /// Who meets whom in a model of exchange.
+    Pairing = 17,
+    /// Outcome of a meeting.
+    Bet = 18,
+    /// First homes on a checkerboard.
+    Settling = 19,
+    /// Order of turns on a checkerboard.
+    Turn = 20,
+    /// Where someone moves without looking.
+    Search = 21,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Draws(pub(crate) u64);
+pub struct Draws(pub u64);
 
 impl Draws {
-    pub(crate) fn value(self, purpose: Purpose, tick: u32, entity: u32) -> u64 {
+    /// All 64 bits of a draw.
+    #[must_use]
+    pub fn value(self, purpose: Purpose, tick: u32, entity: u32) -> u64 {
         let keyed = Self::mix(self.0) ^ purpose as u64;
         Self::mix(Self::mix(keyed) ^ (u64::from(tick) << 32 | u64::from(entity)))
     }

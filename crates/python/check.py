@@ -21,14 +21,17 @@ from sugarscape import (
     METRICS,
     OBJECTIVES,
     Economy,
+    Exchange,
     ForagerEnv,
     ForagerVectorEnv,
     PlannerEnv,
     PlannerVectorEnv,
+    Segregation,
     SocietyEnv,
     Worlds,
     defaults,
     experiment,
+    gini,
 )
 
 ECONOMY = {
@@ -326,6 +329,44 @@ def experiments() -> None:
     assert set(defaults()) == {"world", "market", "government", "industry", "credit"}
 
 
+def classics() -> None:
+    """Run the published models, and recount what they report."""
+    assert math.isclose(gini([8, 0, 3, 1]), 26 / 48)
+    market = Exchange(people=5_001, money=4, seed=1).run(200)
+    assert market.money.sum() == 4 * 5_001
+    assert abs(gini(market.money) - 5 / 9) < 0.02
+    taxed = Exchange(people=101, money=1_000, stake=0.1, tax=0.02, seed=1).run(50)
+    assert taxed.money.sum() + taxed.pot == 101_000
+    assert (taxed.money != Exchange(people=101, money=1_000, stake=0.1, seed=1).run(50).money).any()
+
+    town = Segregation(rows=9, columns=14, people=80, demand=1 / 2, seed=3).run()
+    cells = np.pad(town.cells, 1)
+    assert town.cells.shape == (9, 14)
+    counts = []
+    for row, column in np.argwhere(cells > 0):
+        around = np.delete(cells[row - 1 : row + 2, column - 1 : column + 2], 4)
+        color = cells[row, column]
+        counts.append([(around == color).sum(), ((around > 0) & (around != color)).sum()])
+    assert sorted(counts) == sorted(town.neighbors.tolist())
+    same, both = np.array(counts)[:, 0], np.sum(counts, axis=1)
+    assert (2 * same >= both).all()
+    assert math.isclose(town.like, same.sum() / both.sum())
+    by_count = Segregation(rows=9, columns=14, people=80, demand=[1, 1, 2, 2, 3, 3, 4, 4], seed=3)
+    np.testing.assert_array_equal(by_count.run().cells, town.cells)
+
+    # First homes are fair: a third of 900 people lands on each of three cells, give or take.
+    alone = [
+        Segregation(rows=1, columns=3, people=1, demand=0, seed=s).cells[0] for s in range(900)
+    ]
+    assert all(240 < count < 360 for count in np.sum(alone, axis=0))
+
+    refuses(Exchange, people=1, money=1)
+    refuses(Exchange, people=2, money=1, stake=1.5)
+    refuses(Exchange, people=2, money=1, tax=1e-9)
+    refuses(Segregation, rows=2, columns=2, people=4, demand=0.5)
+    refuses(Segregation, rows=2, columns=2, people=2, demand=[1, 3, 1, 1, 1, 1, 1, 1])
+
+
 def command_line(program: str) -> None:
     """Reach the states that the command line records, tick by tick from the same seeds."""
     rows = [
@@ -369,6 +410,34 @@ def command_line(program: str) -> None:
             np.testing.assert_array_equal(written, rows[METRICS].fillna(0))
 
 
+def classic_table(program: str) -> None:
+    """Recompute a table of the command line from markets run by hand."""
+    study = """
+version = 1
+ticks = 10
+settle = 4
+every = 2
+seed = 7
+replications = 3
+[[arms]]
+name = "market"
+exchange = { people = 30, money = 20, rule = { stake = 3000 }, tax = 50000 }
+"""
+    worlds = []
+    for seed in (7, 8, 9):
+        market = Exchange(people=30, money=20, stake=0.3, tax=0.05, seed=seed).run(4)
+        worlds.append(statistics.mean(gini(market.run(2).money) for _ in range(3)))
+    with tempfile.TemporaryDirectory() as directory:
+        file = Path(directory, "market.toml")
+        file.write_text(study)
+        done = subprocess.run([program, "classic", file], check=True, capture_output=True)
+    [line] = [row.split() for row in done.stdout.decode().splitlines() if "gini" in row]
+    # Three worlds leave two degrees of freedom: t = 4.303.
+    margin = 4.303 * statistics.stdev(worlds) / math.sqrt(3)
+    expected = [f"{statistics.mean(worlds):.4f}", f"{margin:.4f}"]
+    assert [line[1], line[3]] == expected, (line, expected)
+
+
 def refusals() -> None:
     """Turn bad input into exceptions and keep going."""
     refuses(Worlds, {"width": 0}, [1])
@@ -407,11 +476,12 @@ def refusals() -> None:
 def main() -> None:
     """Run every check. The argument is the path of the `sugarscape` program."""
     [program] = sys.argv[1:]
-    for check in (light, economy, experiments, contracts, society, vectors, refusals):
+    for check in (light, economy, experiments, classics, contracts, society, vectors, refusals):
         check()
         print("ok  ", check.__name__)
-    command_line(program)
-    print("ok   command_line")
+    for check in (command_line, classic_table):
+        check(program)
+        print("ok  ", check.__name__)
 
 
 if __name__ == "__main__":

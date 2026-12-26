@@ -1,0 +1,27 @@
+# Schelling's checkerboard of 13 by 16 with 138 people. Demands are the fewest neighbors of one's own color
+# among 1, 2, ... 8 neighbors. The last arm has the rules of the NetLogo model on a board of about its size.
+version = 1
+ticks = 200
+settle = 199
+seed = 1
+replications = 1000
+
+[[arms]]
+name = "no-demand"
+segregation = { rows = 13, columns = 16, people = 138, demand = [0, 0, 0, 0, 0, 0, 0, 0], move = "nearest" }
+
+[[arms]]
+name = "third"
+segregation = { rows = 13, columns = 16, people = 138, demand = [1, 1, 1, 1, 2, 2, 2, 2], move = "nearest" }
+
+[[arms]]
+name = "half"
+segregation = { rows = 13, columns = 16, people = 138, demand = [1, 1, 2, 2, 3, 3, 4, 4], move = "nearest" }
+
+[[arms]]
+name = "third-random"
+segregation = { rows = 13, columns = 16, people = 138, demand = [1, 1, 1, 1, 2, 2, 2, 2], move = "random" }
+
+[[arms]]
+name = "netlogo-30"
+segregation = { rows = 51, columns = 51, people = 2470, demand = [1, 1, 1, 2, 2, 2, 3, 3], move = "random" }

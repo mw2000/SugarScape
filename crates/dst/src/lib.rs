@@ -1,5 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+mod classic;
+pub use classic::Classic;
+
 mod exchequer;
 
 mod guild;

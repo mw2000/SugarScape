@@ -1,0 +1,20 @@
+# Money in random pairs that pool all they have and divide it at random. The mean is 1, 10, or 1,000 units.
+# Theory: a geometric distribution, with a Gini coefficient of (1 + m) / (1 + 2m) for a mean of m.
+version = 1
+ticks = 2000
+settle = 200
+every = 20
+seed = 1
+replications = 10
+
+[[arms]]
+name = "mean-1"
+exchange = { people = 10000, money = 1, rule = "pool" }
+
+[[arms]]
+name = "mean-10"
+exchange = { people = 10000, money = 10, rule = "pool" }
+
+[[arms]]
+name = "mean-1000"
+exchange = { people = 10000, money = 1000, rule = "pool" }

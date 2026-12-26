@@ -1,0 +1,31 @@
+# The Yard-Sale model at tau = 1 with ever finer money. Bets and taxes are rounded down to whole units.
+version = 1
+ticks = 40000
+settle = 20000
+every = 500
+seed = 1
+replications = 10
+
+[[arms]]
+name = "10"
+exchange = { people = 2000, money = 10, rule = { stake = 200 }, tax = 400 }
+
+[[arms]]
+name = "100"
+exchange = { people = 2000, money = 100, rule = { stake = 200 }, tax = 400 }
+
+[[arms]]
+name = "1000"
+exchange = { people = 2000, money = 1000, rule = { stake = 200 }, tax = 400 }
+
+[[arms]]
+name = "10000"
+exchange = { people = 2000, money = 10000, rule = { stake = 200 }, tax = 400 }
+
+[[arms]]
+name = "100000"
+exchange = { people = 2000, money = 100000, rule = { stake = 200 }, tax = 400 }
+
+[[arms]]
+name = "1000000"
+exchange = { people = 2000, money = 1000000, rule = { stake = 200 }, tax = 400 }

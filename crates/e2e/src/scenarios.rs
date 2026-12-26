@@ -70,7 +70,7 @@ shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
 "#;
 
 impl Scenarios {
-    const ALL: [(&str, fn()); 9] = [
+    const ALL: [(&str, fn()); 10] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
@@ -79,6 +79,7 @@ impl Scenarios {
         ("sweep", Self::sweep_covers_every_combination),
         ("refusals", Self::bad_input_is_refused_without_traces),
         ("statistics", Self::statistics_match_hand_calculations),
+        ("classics", Self::published_models_agree_with_theory),
         ("tracing", Self::traces_and_benchmarks_are_structured),
     ];
 
@@ -515,6 +516,96 @@ impl Scenarios {
         let paired = Paired::estimate(&many).expect("many pairs");
         let error = (50.0 * 51.0 / 101.0 / 100.0 / 101.0_f64).sqrt();
         assert!((paired.margin / error - 1.98397).abs() < 1e-4);
+    }
+
+    fn published_models_agree_with_theory() {
+        let program = Program::new("classics");
+        let run = |design: &str| {
+            fs::write(program.directory.join("model.toml"), design).expect("a writable file");
+            program.succeed(&["classic", "model.toml"]).stdout
+        };
+        let read = |report: &str, outcome: &str| {
+            let line = report.lines().find(|line| line.trim().starts_with(outcome));
+            let value = line.and_then(|line| line.split_whitespace().nth(1)).expect("an outcome");
+            value.parse::<f64>().expect("a number")
+        };
+        let near = |report: &str, outcome: &str, expected: f64, within: f64| {
+            let found = read(report, outcome);
+            assert!((found - expected).abs() < within, "{outcome}: {found}, not {expected}");
+        };
+        let head = "version = 1\nseed = 1\nreplications = 4\n";
+
+        // Pooling makes every division of the money equally likely. List those of 6 units among 3.
+        let mut divisions = Vec::new();
+        for first in 0..=6 {
+            divisions.extend((0..=6 - first).map(|second| [first, second, 6 - first - second]));
+        }
+        assert_eq!(divisions.len(), 28);
+        let mean = |read: fn([u64; 3]) -> f64| {
+            divisions.iter().map(|&money| read(money)).sum::<f64>() / 28.0
+        };
+        let inequality = mean(|mut money| {
+            money.sort_unstable();
+            Metrics::gini_of(&money)
+        });
+        let three = run(&format!(
+            "{head}ticks = 100000\nsettle = 100\n[[arms]]\nname = \"three\"\n\
+             exchange = {{ people = 3, money = 2, rule = \"pool\" }}\n"
+        ));
+        near(&three, "gini", inequality, 0.003);
+        let penniless =
+            |money: [u64; 3]| Metrics::ratio(money.map(|m| u64::from(m == 0)).iter().sum(), 3);
+        near(&three, "penniless", mean(penniless), 0.003);
+
+        // Among many people that is a geometric distribution: (1 + m) / (1 + 2m) at a mean of 4.
+        let many = run(&format!(
+            "{head}ticks = 600\nsettle = 100\nevery = 10\n[[arms]]\nname = \"many\"\n\
+             exchange = {{ people = 5000, money = 4, rule = \"pool\" }}\n"
+        ));
+        near(&many, "gini", 5.0 / 9.0, 0.003);
+        near(&many, "penniless", 1.0 / 5.0, 0.003);
+
+        // Bets of 5% and a tax of 0.0025 are tau = 1, for which models/yard_sale_theory.py gives
+        // 0.2984. Without the tax inequality only grows.
+        let yard = |tax: u32| {
+            run(&format!(
+                "{head}ticks = 6000\nsettle = 2000\nevery = 50\n[[arms]]\nname = \"yard\"\n\
+                 exchange = {{ people = 2000, money = 100000, rule = {{ stake = 500 }}, tax = {tax} }}\n"
+            ))
+        };
+        near(&yard(2_500), "gini", 0.2984, 0.006);
+        assert!(read(&yard(0), "gini") > 0.7);
+
+        // Schelling: under 1.5 like neighbors per unlike one if people want a third, and far more
+        // if they want half, with 40% who have no unlike neighbors at all.
+        let board = |demand: &str| {
+            run(&format!(
+                "version = 1\nseed = 1\nreplications = 200\nticks = 100\nsettle = 99\n[[arms]]\n\
+                 name = \"board\"\nsegregation = {{ rows = 13, columns = 16, people = 138, \
+                 demand = {demand}, move = \"nearest\" }}\n"
+            ))
+        };
+        let (third, half) = (board("[1, 1, 1, 1, 2, 2, 2, 2]"), board("[1, 1, 2, 2, 3, 3, 4, 4]"));
+        near(&third, "like", 0.57, 0.02);
+        near(&half, "like", 0.775, 0.02);
+        near(&half, "apart", 0.4, 0.03);
+        near(&half, "moves", 0.0, 0.01);
+
+        let bad = [
+            ("people = 1, money = 1, rule = \"pool\"", "people out of range"),
+            ("people = 2, money = 0, rule = \"pool\"", "money must be positive"),
+            ("people = 2, money = 1, rule = { stake = 0 }", "stake out of range"),
+            ("people = 2, money = 1, rule = \"pool\", tax = 1000001", "tax out of range"),
+            ("people = 2, money = 1, rule = \"pool\", tex = 1", "unknown field"),
+        ];
+        for (market, reason) in bad {
+            let design =
+                format!("{head}ticks = 1\n[[arms]]\nname = \"a\"\nexchange = {{ {market} }}\n");
+            fs::write(program.directory.join("model.toml"), design).expect("a writable file");
+            let refused = program.run(&["classic", "model.toml"]);
+            assert_eq!(refused.code, Some(1), "{market}");
+            assert!(refused.stderr.contains(reason), "{market}: {}", refused.stderr);
+        }
     }
 
     fn traces_and_benchmarks_are_structured() {

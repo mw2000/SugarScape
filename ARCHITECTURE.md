@@ -1,6 +1,6 @@
 # Architecture
 
-`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 5.
+`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/classics` holds published models to test methods on. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 5.
 
 ## Why start again?
 
@@ -141,3 +141,9 @@ The package has one class for one world and one function for many, over the same
 Tables hold missing values where a statistic does not exist, while the Parquet files keep their zeros, so that earlier files stay comparable. Estimates come from the same Rust function as the command line's. The interpreter lock is released while worlds run, and the native code looks for an interrupt between ticks.
 
 The base install needs `NumPy` and `pandas` alone. Environments for learning load on first use, because most research needs neither Gymnasium nor `PettingZoo`.
+
+## ADR 14: published models stand apart
+
+`crates/classics` holds models with known answers. Two have no map and none has a tick like that of ADR 1, so building them into the engine would add settings that no economy uses. They share the engine's `Draws`, each under a `Purpose` of its own, and the statistics of `crates/metrics`, because those are what they test. `sugarscape classic` runs them from TOML. It writes no manifest: a table of a small model is repeated by running it again.
+
+A model is accepted with a number that somebody else derived or published, and its page says whether that was reproduced, in part, or not. Where a theory can be solved exactly or numerically, E2E compares with the solution and not with an earlier run.

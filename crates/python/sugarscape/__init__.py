@@ -6,6 +6,7 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 from sugarscape._native import INDICATORS, METRICS, MODEL_VERSION, OBJECTIVES, trace
+from sugarscape.classics import Exchange, Segregation, gini
 from sugarscape.economy import Economy
 from sugarscape.experiment import Results, experiment
 from sugarscape.settings import (
@@ -32,6 +33,7 @@ __all__ = [
     "Actions",
     "Credit",
     "Economy",
+    "Exchange",
     "ForagerEnv",
     "ForagerVectorEnv",
     "Government",
@@ -40,12 +42,14 @@ __all__ = [
     "PlannerEnv",
     "PlannerVectorEnv",
     "Results",
+    "Segregation",
     "SocietyEnv",
     "Vote",
     "World",
     "Worlds",
     "defaults",
     "experiment",
+    "gini",
     "trace",
 ]
 

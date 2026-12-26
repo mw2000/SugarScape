@@ -45,6 +45,7 @@ target/release/sugarscape run experiments/inequality.toml
 target/release/sugarscape sweep experiments/scarcity.toml
 target/release/sugarscape compare results/inequality/vision results/inequality/both
 target/release/sugarscape replay results/inequality/both
+target/release/sugarscape classic models/yard-sale.toml
 target/release/sugarscape inspect results/inequality/both/1.snapshot
 target/release/sugarscape benchmark --agents 100000
 ```
@@ -145,6 +146,7 @@ in `NumPy`.
 ## Learn more
 
 - [`ARCHITECTURE.md`](ARCHITECTURE.md): the rules of a tick, and why.
+- [`models/`](models/README.md): three published models, and how closely they are reproduced.
 - [`ROADMAP.md`](ROADMAP.md): what comes next, and what limits today's results.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): checks and conventions.
 - [`research/literature.md`](research/literature.md): sources and comparisons.

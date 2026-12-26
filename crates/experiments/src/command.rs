@@ -8,6 +8,7 @@ use sugarscape_engine::{Flows, Simulation};
 use sugarscape_metrics::Metrics;
 
 use crate::benchmark::Benchmark;
+use crate::classic::Classic;
 use crate::comparison::Comparison;
 use crate::study::Study;
 use crate::telemetry::Telemetry;
@@ -18,6 +19,7 @@ const USAGE: &str = "usage:
   sugarscape sweep EXPERIMENT.toml [--out DIR] [--jobs N]   run every [sweep] combination
   sugarscape compare CONTROL_ARM_DIR TREATED_ARM_DIR        paired differences
   sugarscape replay ARM_DIR                                 rerun and verify fingerprints
+  sugarscape classic MODEL.toml [--jobs N]                  run a published model
   sugarscape inspect FILE.snapshot                          describe a saved state
   sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases] [--full]
                                                             time the engine, or every mechanism
@@ -37,6 +39,8 @@ impl Runner {
             ["sweep", file, options @ ..] => Self::study(file, options, true),
             ["compare", control, treated] => Self::compare(control, treated),
             ["replay", directory] => Self::replay(directory),
+            ["classic", file] => Self::classic(file, None),
+            ["classic", file, "--jobs", jobs] => Self::classic(file, Some(jobs)),
             ["inspect", file] => Self::inspect(file),
             ["benchmark", options @ ..] => Self::benchmark(options),
             _ => {
@@ -97,6 +101,15 @@ impl Runner {
         Telemetry::log();
         manifest.replay()?;
         Ok(format!("{} runs of {} ticks reproduced", manifest.runs.len(), manifest.ticks))
+    }
+
+    fn classic(file: &str, jobs: Option<&str>) -> Result<String, Error> {
+        let source = std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+        let study = Classic::parse(&source).map_err(|error| format!("{file}: {error}"))?;
+        let available = std::thread::available_parallelism()?.get();
+        let workers = jobs.map_or(Ok(available), str::parse)?;
+        Telemetry::log();
+        study.report(workers)
     }
 
     fn inspect(file: &str) -> Result<String, Error> {

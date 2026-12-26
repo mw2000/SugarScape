@@ -2,6 +2,8 @@
 
 mod batch;
 
+mod classic;
+
 mod economy;
 
 use pyo3::prelude::*;
@@ -22,6 +24,8 @@ mod _native {
 
     #[pymodule_export]
     use crate::batch::PyBatch;
+    #[pymodule_export]
+    use crate::classic::{PyExchange, PySegregation, gini};
     #[pymodule_export]
     use crate::economy::{PyEconomy, defaults, estimate, sample};
 

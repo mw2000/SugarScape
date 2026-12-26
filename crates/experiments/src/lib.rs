@@ -2,6 +2,8 @@
 
 mod benchmark;
 
+mod classic;
+
 mod command;
 pub use command::Runner;
 

@@ -17,6 +17,7 @@ doctest = false
 [dependencies]
 sugarscape-engine.workspace = true
 sugarscape-metrics.workspace = true
+sugarscape-classics.workspace = true
 sugarscape-learning.workspace = true
 sugarscape-experiments.workspace = true
 

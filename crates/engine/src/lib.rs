@@ -12,7 +12,7 @@ mod config;
 pub use config::{Config, Landscape};
 
 mod draws;
-pub use draws::Purpose;
+pub use draws::{Draws, Purpose};
 
 mod error;
 pub use error::Error;

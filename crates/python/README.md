@@ -72,6 +72,13 @@ and anything that reads Parquet or CSV can take it. The [notebooks][notebooks] w
 [metrics]: https://github.com/mw2000/sugarscape/blob/main/crates/metrics/README.md
 [notebooks]: https://github.com/mw2000/sugarscape/tree/main/notebooks
 
+## Published models
+
+`Exchange` and `Segregation` are small models with known answers, and `gini` measures any whole numbers. The
+[notes][models] compare them with the literature.
+
+[models]: https://github.com/mw2000/sugarscape/blob/main/models/README.md
+
 ## Reinforcement learning
 
 `pip install './crates/python[rl]'` adds batches of worlds whose people or government are controlled from
