@@ -2,7 +2,7 @@
 
 Questions, each answered with a few lines of Python, tables, figures with 95% intervals over worlds, and
 what the answer does not show. On four hardware threads the first six run in under ten seconds each, and
-the others in under half a minute.
+the others in under a minute.
 
 1. [Does inequality emerge among equals?](1_inequality.ipynb)
 2. [Is it an advantage to be born on rich land?](2_geography.ipynb)
@@ -12,10 +12,12 @@ the others in under half a minute.
 6. [Who gains when machines do the work?](6_automation.ipynb)
 7. [Who pays for a basic income?](7_basic_income.ipynb)
 8. [Does a progressive tax pay for a basic income more fairly?](8_progressive.ipynb)
+9. [Does it matter who may open a firm?](9_competition.ipynb)
+10. [When does credit help, and when does it fail?](10_credit.ipynb)
 
 ```sh
 pip install './crates/python[plot]' jupyterlab
 jupyter lab notebooks
 ```
 
-The numbers in the text of 1 to 6 belong to model version 8, and those of the others to version 6. CI runs every notebook but does not compare them.
+The numbers in the text belong to model version 8. CI runs every notebook but does not compare them.
