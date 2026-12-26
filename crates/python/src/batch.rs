@@ -18,7 +18,7 @@ type Seen<'py> = (Bound<'py, PyArray2<f32>>, Bound<'py, PyArray2<bool>>);
 /// Rewards, and who is still alive.
 type Brought<'py> = (Bound<'py, PyArray1<f32>>, Bound<'py, PyArray1<bool>>);
 
-fn refuse(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> PyErr {
+pub(crate) fn refuse(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> PyErr {
     PyValueError::new_err(error.into().to_string())
 }
 

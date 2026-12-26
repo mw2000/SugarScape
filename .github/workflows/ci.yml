@@ -53,17 +53,27 @@ jobs:
   python:
     strategy:
       matrix:
-        python: ["3.11", "3.13"]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: pip install ruff ./crates/python
+      - run: pip install ruff pyright nbclient ipykernel './crates/python[plot,parquet,rl]'
       - run: ruff check crates/python && ruff format --check crates/python
+      - run: ruff check --config crates/python/pyproject.toml notebooks
+      - run: pyright crates/python/sugarscape
       - run: cargo build --release --locked
       # Outside the source tree, so that Python imports the installed package.
-      - run: cp crates/python/check.py "$RUNNER_TEMP" && python "$RUNNER_TEMP/check.py" target/release/sugarscape
+      - run: cp crates/python/check.py "$RUNNER_TEMP" && python "$RUNNER_TEMP/check.py" "$PWD/target/release/sugarscape"
+      - run: jupyter execute notebooks/*.ipynb

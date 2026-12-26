@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -10,18 +12,23 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 from gymnasium.utils.env_checker import check_env
 from pettingzoo.test import parallel_api_test, parallel_seed_test
 
 from sugarscape import (
     INDICATORS,
+    METRICS,
     OBJECTIVES,
+    Economy,
     ForagerEnv,
     ForagerVectorEnv,
     PlannerEnv,
     PlannerVectorEnv,
     SocietyEnv,
     Worlds,
+    defaults,
+    experiment,
 )
 
 ECONOMY = {
@@ -47,10 +54,10 @@ WEIGHTS = {"utilitarian": 1.0, "survival": 2.0}
 
 
 def refuses(call: object, *arguments: object, **options: object) -> None:
-    """Require a ValueError or IndexError, not a crash."""
+    """Require an ordinary exception, not a crash."""
     try:
         call(*arguments, **options)
-    except (ValueError, IndexError, OverflowError):
+    except (ValueError, KeyError, IndexError, OverflowError):
         return
     message = f"{call} accepted {arguments} {options}"
     raise AssertionError(message)
@@ -155,6 +162,170 @@ def vectors() -> None:
             np.testing.assert_array_equal(one, other)
 
 
+def light() -> None:
+    """Import and run an economy where the packages for learning are not installed."""
+    code = """
+import sys
+for name in ("gymnasium", "pettingzoo", "matplotlib", "pyarrow"):
+    sys.modules[name] = None
+import sugarscape
+assert sugarscape.Economy(agents=100).run(5).tick == 5
+try:
+    sugarscape.ForagerEnv
+except ImportError as error:
+    assert "sugarscape[rl]" in str(error)
+else:
+    raise AssertionError
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def economy() -> None:
+    """Run, branch, change, and look into one economy, and match the batch interface."""
+    world = Economy(seed=5, **ECONOMY).run(20)
+    twin = Worlds(ECONOMY, [5])
+    twin.advance(20)
+    assert world.fingerprint == twin.fingerprint(0)
+    assert world.snapshot() == twin.snapshot(0)
+
+    # Branches share the past, and then depend only on what is done to them.
+    same, taxed, shocked = world.fork(), world.fork(), world.fork()
+    taxed.enact(income_tax=[[0, 9_000]])
+    assert taxed.world["government"]["transfer"] == 100
+    for branch, shock in ((world, 0), (same, 0), (taxed, 0), (shocked, 2)):
+        branch.run(15, shock=shock, threads=3)
+    assert same.fingerprint == world.fingerprint
+    assert len({world.fingerprint, taxed.fingerprint, shocked.fingerprint}) == 3
+    past = [branch.history().head(20) for branch in (world, taxed, shocked)]
+    pd.testing.assert_frame_equal(past[0], past[1])
+    pd.testing.assert_frame_equal(past[0], past[2])
+    assert (shocked.history()["sugar_destroyed"] > 0).tolist() == [t == 21 for t in range(1, 36)]
+
+    restored = Economy.restore(world.snapshot())
+    assert restored.history().empty
+    assert restored.run(5).fingerprint == same.run(5).fingerprint
+
+    # Tables of individuals add up to the aggregates.
+    now = world.history().iloc[-1]
+    people, firms = world.agents(), world.firms()
+    assert len(people) == world.population == now["population"]
+    assert people.index.is_monotonic_increasing
+    assert (people["cash"].mean(), people["age"].max() <= 60) == (now["mean_cash"], True)
+    assert (people["first_parent"] < people.index).all()
+    goods = people[["sugar", "spice"]]
+    assert math.isclose(goods.sum(axis=1).mean(), now["mean_wealth"])
+    assert (goods > 0).all(axis=None)
+    assert firms["cash"].sum() == now["tills"]
+    assert firms["capital"].sum() == now["capital"]
+    assert (firms["good"] == np.where(firms.index % 2 == 0, "sugar", "spice")).all()
+    assert firms["good"].nunique() == 2
+    assert firms.loc[firms["good"] == "sugar", "stock"].sum() == now["sugar_stocks"]
+    assert world.treasury == now["treasury"]
+    assert world.bank == {"vault": now["vault"], "deficit": now["deficit"]}
+    assert world.land.shape == (2, 20, 20)
+    assert (world.land <= world.capacity).all()
+    assert world.land[0].sum() == now["sugar_available"]
+
+    # People have emptied the cells they stand on, by row and then column.
+    wide = Economy(width=30, height=10, agents=50).run(3)
+    standing = wide.agents()
+    assert wide.land.shape == (1, 10, 30)
+    assert not wide.land[0, standing["y"], standing["x"]].any()
+
+    # Seldom looking does not change what is seen.
+    seldom = Economy(seed=5, **ECONOMY).run(35, every=10).history(["gini", "population"])
+    assert seldom["tick"].tolist() == [10, 20, 30, 35]
+    often = world.history(["gini", "population"]).set_index("tick").loc[seldom["tick"]]
+    pd.testing.assert_frame_equal(seldom, often.reset_index())
+    assert list(world.history().columns) == METRICS
+
+    refuses(Economy, agnets=1)
+    refuses(Economy, seed=-1)
+    refuses(Economy, agents=0)
+    refuses(Economy(**FORAGING).enact, transfer=1)
+    refuses(world.enact, period=6)
+    refuses(world.history, ["happiness"])
+    refuses(world.run, 1, every=0)
+    refuses(world.run, 1, threads=0)
+    refuses(Economy.restore, world.snapshot()[:-1])
+
+
+def experiments() -> None:
+    """Match experiments with economies run by hand, and estimates with the textbook."""
+    arms = {
+        "control": {},
+        "reform": {"government.transfer": 0, "government.sales_tax": 900},
+        "drought": {},
+    }
+    options = {"ticks": 40, "replications": 4, "seed": 3, "branch": 25, "every": 10}
+    options |= {"shocks": {"drought": {30: 3}}}
+    results = experiment(ECONOMY, arms=arms, workers=3, **options)
+    pd.testing.assert_frame_equal(
+        results.data, experiment(ECONOMY, arms=arms, workers=1, **options).data
+    )
+    assert results.data["tick"].unique().tolist() == [10, 20, 30, 40]
+    for seed in range(3, 7):
+        control = Economy(seed=seed, **ECONOMY).run(25)
+        reform = control.fork().enact(transfer=0, sales_tax=900).run(15)
+        drought = control.fork().run(5).run(10, shock=3)
+        for arm, world in (("control", control.run(15)), ("reform", reform), ("drought", drought)):
+            chosen = (results.data["arm"] == arm) & (results.data["seed"] == seed)
+            rows = results.data[chosen].drop(columns=["arm", "seed"])
+            seen = world.history().query("tick in (10, 20, 30, 40)")
+            pd.testing.assert_frame_equal(rows.reset_index(drop=True), seen.reset_index(drop=True))
+
+    worlds = results.worlds("gini", tick=40)
+    gaps = (worlds["reform"] - worlds["control"]).tolist()
+    row = results.summary(["gini"]).loc[("gini", "reform")]
+    assert math.isclose(row["difference"], statistics.mean(gaps))
+    # Four worlds leave three degrees of freedom: t = 3.182.
+    margin = 3.182 * statistics.stdev(gaps) / 2
+    assert math.isclose(row["difference_margin"], margin, rel_tol=1e-3)
+    window = results.worlds("gini", tick=40, window=20)["control"]
+    late = results.data.query("arm == 'control' and tick >= 30").groupby("seed")["gini"].mean()
+    np.testing.assert_allclose(window, late)
+
+    # Worlds that die out keep their population of zero and lose their inequality.
+    barren = {"width": 10, "height": 10, "agents": 30, "capacity": 1, "metabolism": [4, 4]}
+    rich = {"poor": {}, "rich": {"wealth": 200}}
+    doomed = experiment(barren, arms=rich, ticks=30, replications=3)
+    table = doomed.summary(["gini", "population"])
+    assert table.loc[("gini", "poor"), "worlds"] == 0
+    assert table.loc[("gini", "rich"), "pairs"] == 0
+    # A mean over a window that a world did not live through does not exist either.
+    assert doomed.worlds("gini", window=30)["poor"].isna().all()
+    assert doomed.worlds("gini", tick=2)["poor"].notna().all()
+    assert table.loc[("population", "poor"), "mean"] == 0
+    assert table.loc[("population", "rich"), "difference"] == 30
+
+    grid = {"vision": [[1, 1], [1, 6]], "wealth": [5, 50]}
+    swept = experiment(FORAGING, parameters=grid, ticks=5, replications=1)
+    assert swept.arms == [
+        "base",
+        "vision-1-1_wealth-5",
+        "vision-1-1_wealth-50",
+        "vision-1-6_wealth-5",
+        "vision-1-6_wealth-50",
+    ]
+    assert math.isnan(swept.summary(["gini"]).loc[("gini", "base"), "margin"])
+    with tempfile.TemporaryDirectory() as directory:
+        file = Path(directory, "swept.parquet")
+        swept.to_parquet(file)
+        assert pd.read_parquet(file)["gini"].tolist() == swept.data["gini"].tolist()
+    assert swept.plot("gini", difference=True).get_xlabel() == "tick"
+
+    small = {"ticks": 5, "replications": 2}
+    refuses(experiment, FORAGING, **small)
+    refuses(experiment, FORAGING, arms={}, **small)
+    refuses(experiment, FORAGING, arms={"a": {}}, parameters=grid, **small)
+    refuses(experiment, FORAGING, arms={"a": {"wealth.x": 1}}, **small)
+    refuses(experiment, FORAGING, arms={"a": {}}, shocks={"b": {1: 1}}, **small)
+    refuses(experiment, FORAGING, arms={"a": {}}, metrics=["happiness"], **small)
+    refuses(experiment, ECONOMY, arms={"a": {}, "b": {"wealth": 1}}, branch=2, **small)
+    refuses(results.worlds, "gini", tick=99)
+    assert set(defaults()) == {"world", "market", "government", "industry", "credit"}
+
+
 def command_line(program: str) -> None:
     """Reach the states that the command line records, tick by tick from the same seeds."""
     rows = [
@@ -190,6 +361,12 @@ def command_line(program: str) -> None:
         assert [worlds.snapshot(w) for w in (0, 1)] == [
             (arm / f"{run['seed']}.snapshot").read_bytes() for run in runs
         ]
+        # The files hold what an experiment in memory returns, with zeros for what is missing.
+        inside = experiment(ECONOMY, arms={"only": {}}, ticks=60, replications=2, seed=4)
+        for seed, rows in inside.data.groupby("seed"):
+            written = pd.read_parquet(arm / f"{seed}.parquet")
+            assert list(written.columns) == METRICS
+            np.testing.assert_array_equal(written, rows[METRICS].fillna(0))
 
 
 def refusals() -> None:
@@ -230,7 +407,7 @@ def refusals() -> None:
 def main() -> None:
     """Run every check. The argument is the path of the `sugarscape` program."""
     [program] = sys.argv[1:]
-    for check in (contracts, society, vectors, refusals):
+    for check in (light, economy, experiments, contracts, society, vectors, refusals):
         check()
         print("ok  ", check.__name__)
     command_line(program)

@@ -106,7 +106,7 @@ class PlannerVectorEnv(VectorEnv):
             self.worlds.advance(0)
             for _ in range(self._period):
                 self.worlds.step(*self._inhabitants(*self.worlds.observe()))
-        for world in np.flatnonzero(fresh):
+        for world in np.flatnonzero(fresh).tolist():
             self._found(world)
         infos = self._score()
         rewards = np.where(fresh, 0.0, infos["objectives"] @ self._weights)

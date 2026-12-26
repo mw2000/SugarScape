@@ -1,14 +1,81 @@
 # sugarscape for Python
 
-Batches of worlds for reinforcement learning. The native module steps worlds
-in Rust and returns `NumPy` arrays; the interpreter lock is released meanwhile,
-and nothing calls back into Python once per agent. Needs Python 3.11 and, to
-build, Rust 1.90.
+Run artificial economies, change them, and compare them over many seeds. The simulation runs in Rust
+and gives the same history for the same seed on any number of threads; results are `pandas` tables and
+`NumPy` arrays. Works offline. Needs Python 3.11 and, until there are published wheels, Rust 1.90.
 
 ```sh
-pip install ./crates/python            # or: maturin develop --release
-pip install './crates/python[train]'   # with Stable-Baselines3, for the examples
+git clone https://github.com/mw2000/sugarscape && cd sugarscape
+pip install './crates/python[plot]'
 ```
+
+Extras are `plot` (matplotlib), `parquet` (pyarrow), `rl` (Gymnasium, `PettingZoo`), and `train`.
+
+## One economy
+
+```python
+import sugarscape as ss
+
+economy = ss.Economy(
+    seed=42,
+    agents=400,
+    spice=[1, 4],
+    lifespan=[60, 100],
+    fertility=[12, 50],
+    inheritance=True,
+    cash=100_000,
+    market={"rounds": 8},
+    government={"transfer": 200_000, "income_tax": [[0, 2_500]]},
+)
+economy.run(250)
+
+economy.history(["population", "gini", "sugar_price"])  # one row per tick
+economy.agents()  # one row per living person
+economy.land, economy.treasury, economy.world  # goods on the map, money, settings
+
+keep, abolish = economy.fork(), economy.fork().enact(income_tax=[])
+keep.run(100), abolish.run(100)  # the same past, another policy
+```
+
+Settings have the names of `[world]` in an [experiment file][experiments]. `help(ss.World)`,
+`help(ss.Government)`, `help(ss.Market)`, `help(ss.Industry)`, and `help(ss.Credit)` explain them,
+and `ss.defaults()` lists their defaults. Rates are in basis points: 10,000 is one hundred percent.
+
+## Many economies
+
+```python
+results = ss.experiment(
+    {"agents": 400},
+    parameters={"vision": [[1, 1], [1, 10]], "torus": [True, False]},
+    ticks=200,
+    replications=30,
+    metrics=["population", "gini"],
+)
+results.summary()  # means, paired differences from the first arm, 95% intervals
+results.plot("gini")
+results.data  # one row per arm, seed, and tick
+```
+
+`arms` names versions one by one, `"government.transfer"` reaches into an institution, and `branch`
+gives all arms of a seed a common past. A branched arm may change the rates and transfers of a government
+without a vote, and `shocks`; other settings shape a world from its start.
+
+A world is one observation. Its people and ticks depend on each other, so every interval is over worlds.
+Statistics that do not exist, such as the Gini coefficient of nobody, are missing; `worlds` and `pairs`
+in a summary say how many were left. Where worlds die out, differences describe joint survivors.
+Intervals are not corrected for looking at several outcomes.
+
+[`ss.METRICS`][metrics] lists what is observed. `Results.data` is an ordinary data frame, so Polars, `DuckDB`,
+and anything that reads Parquet or CSV can take it. The [notebooks][notebooks] work through six questions.
+
+[experiments]: https://github.com/mw2000/sugarscape/tree/main/experiments
+[metrics]: https://github.com/mw2000/sugarscape/blob/main/crates/metrics/README.md
+[notebooks]: https://github.com/mw2000/sugarscape/tree/main/notebooks
+
+## Reinforcement learning
+
+`pip install './crates/python[rl]'` adds batches of worlds whose people or government are controlled from
+outside. Nothing calls back into Python once per agent.
 
 | Class | Interface | Who decides |
 | --- | --- | --- |
@@ -28,25 +95,22 @@ for _ in range(100):
     rewards, alive = worlds.step(paths)  # one entry per row that acted
 ```
 
-`config` takes the keys of `[world]` in an experiment file. Rows are in order
-of world, then identity; `offsets()` and `identities()` say whose they are.
-The [learning crate](../learning/README.md) defines the columns, path numbers,
-rewards, and social objectives. `blocks`, `reach`, `reward`, `thrifts`, and
-`markups` choose among them. `state()` of a `SocietyEnv` is the planner's view,
-for centralized training.
-
-Things to know:
+Rows are in order of world, then identity; `offsets()` and `identities()` say whose they are.
+The [learning crate](https://github.com/mw2000/sugarscape/blob/main/crates/learning/README.md) defines the
+columns, path numbers, rewards, and social objectives. `blocks`, `reach`, `reward`, `thrifts`, and
+`markups` choose among them. `state()` of a `SocietyEnv` is the planner's view, for centralized
+training.
 
 - A closed path means staying home. `action_mask` marks the open ones.
 - Environments number a decision as `path + paths * terms of trade`; `Actions` converts.
 - `possible_agents` exists only in worlds without births. Wrappers that need it
   cannot handle a growing population; use `Worlds` for that.
 - Vector environments reset on the step after an episode ends.
-- `snapshot` returns the bytes that the command line writes, and `load` takes them.
-  Prices of the last tick are not in a snapshot, so observations show them as
+- Prices of the last tick are not in a snapshot, so after `load` observations show them as
   zero until the next tick.
-- `trace()` writes spans as JSON lines to stderr, chosen by `RUST_LOG`.
 
-`python check.py PATH_TO_SUGARSCAPE_BINARY` runs the Gymnasium and `PettingZoo`
-checkers and compares states with the command line's. `examples/` holds the
-baselines reported in [`experiments/`](../../experiments/README.md).
+`trace()` writes spans as JSON lines to stderr, chosen by `RUST_LOG`.
+
+`python check.py PATH_TO_SUGARSCAPE_BINARY` checks all of this against hand-run worlds, the checkers of
+Gymnasium and `PettingZoo`, and the files of the command line. `examples/` holds the learned baselines
+reported in the notes on the experiments.

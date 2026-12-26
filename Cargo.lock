@@ -734,7 +734,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sugarscape-engine",
+ "sugarscape-experiments",
  "sugarscape-learning",
+ "sugarscape-metrics",
  "tracing-subscriber",
 ]
 

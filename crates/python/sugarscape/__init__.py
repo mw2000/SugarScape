@@ -1,21 +1,72 @@
-"""Artificial economies as reinforcement learning environments."""
+"""Deterministic artificial economies for research."""
 
-from sugarscape._native import INDICATORS, MODEL_VERSION, OBJECTIVES, trace
-from sugarscape.forager import ForagerEnv, ForagerVectorEnv
-from sugarscape.planner import PlannerEnv, PlannerVectorEnv
-from sugarscape.society import SocietyEnv
+from __future__ import annotations
+
+import importlib
+from typing import TYPE_CHECKING, Any
+
+from sugarscape._native import INDICATORS, METRICS, MODEL_VERSION, OBJECTIVES, trace
+from sugarscape.economy import Economy
+from sugarscape.experiment import Results, experiment
+from sugarscape.settings import (
+    Credit,
+    Government,
+    Industry,
+    Market,
+    Vote,
+    World,
+    defaults,
+)
 from sugarscape.worlds import Actions, Worlds
+
+if TYPE_CHECKING:
+    from sugarscape.forager import ForagerEnv, ForagerVectorEnv
+    from sugarscape.planner import PlannerEnv, PlannerVectorEnv
+    from sugarscape.society import SocietyEnv
 
 __all__ = [
     "INDICATORS",
+    "METRICS",
     "MODEL_VERSION",
     "OBJECTIVES",
     "Actions",
+    "Credit",
+    "Economy",
     "ForagerEnv",
     "ForagerVectorEnv",
+    "Government",
+    "Industry",
+    "Market",
     "PlannerEnv",
     "PlannerVectorEnv",
+    "Results",
     "SocietyEnv",
+    "Vote",
+    "World",
     "Worlds",
+    "defaults",
+    "experiment",
     "trace",
 ]
+
+# Reinforcement learning needs packages that other research does not.
+_ENVIRONMENTS = {
+    "ForagerEnv": "forager",
+    "ForagerVectorEnv": "forager",
+    "PlannerEnv": "planner",
+    "PlannerVectorEnv": "planner",
+    "SocietyEnv": "society",
+}
+
+
+def __getattr__(name: str) -> Any:
+    """Import an environment when it is first used."""
+    if name not in _ENVIRONMENTS:
+        message = f"module 'sugarscape' has no attribute {name!r}"
+        raise AttributeError(message)
+    try:
+        module = importlib.import_module(f"sugarscape.{_ENVIRONMENTS[name]}")
+    except ModuleNotFoundError as error:
+        message = f"{name} needs {error.name}: pip install 'sugarscape[rl]'"
+        raise ImportError(message) from error
+    return getattr(module, name)

@@ -81,11 +81,11 @@ class ForagerVectorEnv(VectorEnv):
         rows = np.diff(self.worlds.offsets()).astype(bool)
         gained, alive = self.worlds.step(*self.actions.decode(np.where(fresh, 0, actions)[rows]))
         rewards[rows], terminated[rows] = gained, ~alive
-        for world in np.flatnonzero(fresh):
+        for world in np.flatnonzero(fresh).tolist():
             self._found(world)
         rewards[fresh], terminated[fresh] = 0.0, False
         truncated = np.zeros(self.num_envs, dtype=bool)
-        for world in acting:
+        for world in acting.tolist():
             truncated[world] = not terminated[world] and self.worlds.tick(world) >= self.ticks
         self._done = terminated | truncated
         observations, infos = self._observe()

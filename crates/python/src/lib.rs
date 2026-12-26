@@ -2,6 +2,8 @@
 
 mod batch;
 
+mod economy;
+
 use pyo3::prelude::*;
 
 /// Native half of the `sugarscape` package.
@@ -11,6 +13,7 @@ mod _native {
     use pyo3::prelude::*;
     use sugarscape_engine::Simulation;
     use sugarscape_learning::Social;
+    use sugarscape_metrics::Metrics;
     use tracing_subscriber::filter::LevelFilter;
     use tracing_subscriber::fmt::format::FmtSpan;
     use tracing_subscriber::layer::SubscriberExt as _;
@@ -19,6 +22,8 @@ mod _native {
 
     #[pymodule_export]
     use crate::batch::PyBatch;
+    #[pymodule_export]
+    use crate::economy::{PyEconomy, defaults, estimate, sample};
 
     /// Write closed spans and events to stderr as JSON lines, filtered by `RUST_LOG`.
     #[pyfunction]
@@ -33,6 +38,7 @@ mod _native {
     #[pymodule_init]
     fn init(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module.add("MODEL_VERSION", Simulation::VERSION)?;
+        module.add("METRICS", Metrics::names())?;
         module.add("INDICATORS", Social::INDICATORS.to_vec())?;
         module.add("OBJECTIVES", Social::OBJECTIVES.to_vec())
     }

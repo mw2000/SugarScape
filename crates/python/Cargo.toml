@@ -1,6 +1,6 @@
 [package]
 name = "sugarscape-python"
-description = "Python module over batches of worlds. Converts arrays and nothing else."
+description = "Python module over economies, experiments, and batches of worlds. Converts arrays and nothing else."
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
@@ -16,7 +16,9 @@ doctest = false
 
 [dependencies]
 sugarscape-engine.workspace = true
+sugarscape-metrics.workspace = true
 sugarscape-learning.workspace = true
+sugarscape-experiments.workspace = true
 
 numpy.workspace = true
 serde_json.workspace = true

@@ -4,19 +4,33 @@ build-backend = "maturin"
 
 [project]
 name = "sugarscape"
-description = "Deterministic artificial economies for multi-agent reinforcement learning."
+description = "Fast, deterministic artificial economies for computational research."
 readme = "README.md"
 requires-python = ">=3.11"
 dynamic = ["version"]
-dependencies = ["gymnasium>=1.1", "numpy>=1.26", "pettingzoo>=1.25"]
+keywords = ["agent-based model", "computational economics", "simulation", "sugarscape"]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Rust",
+    "Topic :: Scientific/Engineering",
+    "Typing :: Typed",
+]
+dependencies = ["numpy>=1.26", "pandas>=2.2"]
+
+[project.urls]
+Repository = "https://github.com/mw2000/sugarscape"
 
 [project.optional-dependencies]
-train = ["sb3-contrib>=2.6", "stable-baselines3>=2.6"]
+plot = ["matplotlib>=3.8"]
+parquet = ["pyarrow>=15"]
+rl = ["gymnasium>=1.1", "pettingzoo>=1.25"]
+train = ["sugarscape[rl]", "sb3-contrib>=2.6", "stable-baselines3>=2.6"]
 
 [tool.maturin]
 module-name = "sugarscape._native"
 python-source = "."
-include = ["sugarscape/py.typed"]
+include = ["sugarscape/py.typed", "sugarscape/_native.pyi"]
 
 [tool.ruff]
 line-length = 100

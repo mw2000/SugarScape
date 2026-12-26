@@ -133,3 +133,11 @@ With `patience`, owners and founders share one horizon in ticks. An owner closes
 At the end of a tick at most one firm per good opens. It must promise to earn back its capital within the horizon: the profit of the best crew it could pay from its founding cash, after wear, at the last price and wage and with the next tick's technology. If nobody worked, the wage is the least that anyone asked. The founder is drawn by lot among those who can give the founding cash and capital and still have more than a tick's food of that good. They get the lowest free number that makes the good. Nobody forms a partnership or borrows for it, and founders ignore that others may enter too. The limit of one is an institution and not a finding: where entry pays in every tick, it sets how fast the number of firms grows. A world never has more than `Config::FIRMS_MAX`.
 
 Money is counted in whole units, so prices cannot fall below one. When firms make a hundred times as much, results depend on this floor, and an experiment has to report where it is reached.
+
+## ADR 13: Python for research
+
+The package has one class for one world and one function for many, over the same experiment code as the command line. A study in Python stays in memory and writes no manifest; for files that can be replayed, use the command line. Names and defaults of settings come from the engine, so there is one list to keep.
+
+Tables hold missing values where a statistic does not exist, while the Parquet files keep their zeros, so that earlier files stay comparable. Estimates come from the same Rust function as the command line's. The interpreter lock is released while worlds run, and the native code looks for an interrupt between ticks.
+
+The base install needs `NumPy` and `pandas` alone. Environments for learning load on first use, because most research needs neither Gymnasium nor `PettingZoo`.
