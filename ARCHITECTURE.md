@@ -1,6 +1,6 @@
 # Architecture
 
-`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/classics` holds published models to test methods on. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 6.
+`crates/engine` is the economy, a pure transition over integers. `crates/metrics` observes it. `crates/classics` holds published models to test methods on. `crates/learning` lets outside policies play batches of worlds, and `crates/python` hands them to Python. `crates/experiments` owns files, threads, clocks and the tracing subscriber, and `bin/sugarscape` starts it. `crates/dst`, `crates/fuzz` and `crates/e2e` attack all of these. The decisions below describe model version 7.
 
 ## Why start again?
 
@@ -130,9 +130,9 @@ With `adjustment`, each firm has its own least price. If it had goods to sell an
 
 With `patience`, owners and founders share one horizon in ticks. An owner closes a firm that for that long has neither paid a dividend nor ended a tick with more capital. Growth counts, because otherwise owners would close firms for investing. The bank takes the firm's cash up to its debt and bears the rest as in ADR 10; the owner gets the remaining cash and the goods. Capital is scrapped, so a founder's stake in it is sunk. A bankrupt firm goes on under its next owner as before, and its waiting time runs on.
 
-At the end of a tick at most one firm per good opens. It must promise to earn back its capital within the horizon: the profit of the best crew it could pay from its founding cash, after wear, at the last price and wage and with the next tick's technology. If nobody worked, the wage is the least that anyone asked. The founder is drawn by lot among those who can give the founding cash and capital and still have more than a tick's food of that good. They get the lowest free number that makes the good. Nobody forms a partnership or borrows for it, and founders ignore that others may enter too. The limit of one is an institution and not a finding: where entry pays in every tick, it sets how fast the number of firms grows. A world never has more than `Config::FIRMS_MAX`.
+At the end of a tick firms open, at most `entrants` per good and by default one. One more firm must promise to earn back its capital within the horizon: the profit of the best crew it could pay from its founding cash, after wear, at the last price and wage and with the next tick's technology. If nobody worked, the wage is the least that anyone asked. Founders are drawn by lot among those who can give the founding cash and capital and still have more than a tick's food of that good, and nobody opens two for the same good in one tick. They get the lowest free numbers that make the good. Nobody forms a partnership or borrows for it, and founders ignore that others may enter too. The limit is an institution and not a finding: where entry pays in every tick, it sets how fast the number of firms grows, so a study of entry should vary it. A world never has more than `Config::FIRMS_MAX`.
 
-Money is counted in whole units, so prices cannot fall below one. When firms make a hundred times as much, results depend on this floor, and an experiment has to report where it is reached.
+Money is counted in whole units, so prices cannot fall below one. A founder can have up to 2^24 units, and all of them together 2^44, which keeps every sum within its bounds. When firms make a hundred times as much, results depend on this floor, and an experiment has to report where it is reached.
 
 ## ADR 13: Python for research
 
@@ -147,3 +147,33 @@ The base install needs `NumPy` and `pandas` alone. Environments for learning loa
 `crates/classics` holds models with known answers. Two have no map and none has a tick like that of ADR 1, so building them into the engine would add settings that no economy uses. They share the engine's `Draws`, each under a `Purpose` of its own, and the statistics of `crates/metrics`, because those are what they test. `sugarscape classic` runs them from TOML. It writes no manifest: a table of a small model is repeated by running it again.
 
 A model is accepted with a number that somebody else derived or published, and its page says whether that was reproduced, in part, or not. Where a theory can be solved exactly or numerically, E2E compares with the solution and not with an earlier run.
+
+## ADR 15: precision and rounding
+
+Every quantity in the engine is a whole number. A remainder never disappears: each rule below says who bears it, and the audit in ADR 1 would report a unit that went missing. Rates are in basis points, one ten-thousandth, and every product of a rate and a sum is computed in 128 bits before it is divided.
+
+| Quantity | Unit | Rounding, and who bears it |
+| --- | --- | --- |
+| goods, regrowth, metabolism, capital | one unit | none; they are only added and moved |
+| capacities of the map | one unit | the square root of the distance to a peak rounds down, so terraces are at least as high as the exact slope |
+| output of a firm | one hundred-millionth of a unit until the end of the tick | the square roots round down; then a firm's output rounds down to whole units and the fraction is not carried over |
+| wear | one unit | down, for the firm: capital whose share is below one unit does not wear out |
+| an estate | one unit, one coin | equal parts, leftovers to the eldest children |
+| the price of a child | one unit | half each, the odd unit to the proposer |
+| barter price | whole units per unit | the limits round so that both sides still gain; the deal settles at the mean, rounded down for the buyer |
+| bids and asks | one coin | bids down and asks up, so rounding prevents trades and never forces one |
+| least wage | one coin | up for each good, for the worker |
+| clearing price and wage | one coin | the middle of the possible prices, down for the buyer |
+| last price of a good | one coin | revenue by units sold, down |
+| a firm's own price | one coin | moves by a share rounded down, but by at least one |
+| taxes | one coin | down, for whoever pays |
+| transfers, and what the bank pays out | one coin | equal parts rounded down; the rest stays in the treasury or the vault |
+| a credit line, and a firm's part of what the bank can lend | one coin | down, for the bank |
+| interest | one coin | up, for the bank: any debt at a positive rate costs at least one coin |
+| identities, ages, ticks | one | none |
+
+Statistics in `crates/metrics` are floating point and never return to the engine.
+
+Two of these rules can shape a result. First, prices, wages and taxes are coarse when a unit of goods costs a few coins. `experiments/scales.toml` counts the same economy in coins of four sizes, which changes nothing but rounding, and any study in which prices fall far should be repeated that way: multiply `cash`, the cash of firms, the bank's `reserve`, the `transfer`, the `mint`, and the thresholds of tax brackets by one factor. Second, a firm loses up to one unit of output per tick. With default productivity, one worker and the founding capital of 100, that is 0.6 of 12.6 units, or 5%; for large firms it is nothing.
+
+Goods have no such factor. An auction sells one unit per buyer and round, barter exchanges one unit per deal, and firms grow by at least one unit of capital, so a world with ten times the goods is another economy and not the same one in finer units.

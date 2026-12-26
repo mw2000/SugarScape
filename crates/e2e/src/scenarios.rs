@@ -55,6 +55,7 @@ automation = 500
 arrival = 12
 adjustment = 1000
 patience = 4
+entrants = 2
 
 [world.credit]
 reserve = 4000
@@ -391,6 +392,7 @@ impl Scenarios {
             ("[[0, 1000]]", "[[0, 1000], [0, 1]]", "income tax brackets must increase"),
             ("[[0, 1000]]", "[[0, 1000], [9, 1]]", "people vote on a flat income tax"),
             ("firms = 4", "firms = 61", "more firms than founders"),
+            ("entrants = 2", "entrants = 0", "entrants out of range"),
             ("reserve = 4000", "reserve = 0", "reserve out of range"),
             ("period = 5", "period = 0", "period out of range"),
             ("agents = 60", "agents = 60\nseed = 1", "set the seed at the top level"),

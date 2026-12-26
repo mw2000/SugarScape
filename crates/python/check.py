@@ -448,6 +448,7 @@ def refusals() -> None:
     """Turn bad input into exceptions and keep going."""
     refuses(Worlds, {"width": 0}, [1])
     refuses(Worlds, {"agnets": 1}, [1])
+    refuses(Worlds, {"width": 2048, "height": 2048, "agents": 2**21, "cash": 2**24}, [1])
     refuses(Worlds, FORAGING, [-1])
     refuses(Worlds, FORAGING, [1], reach=0)
     refuses(Worlds, FORAGING, [1], blocks=["everything"])

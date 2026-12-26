@@ -119,6 +119,7 @@ impl Case {
                 _ => random.within(1, Government::WHOLE),
             },
             patience: if random.below(2) == 0 { 0 } else { random.within(1, 15) },
+            entrants: random.within(1, 4),
         }
     }
 

@@ -32,6 +32,8 @@ pub struct Industry {
     /// Ticks without a dividend or growth after which an owner closes a firm, and within which a
     /// new firm must earn back its capital. Zero keeps the number of firms fixed.
     pub patience: u32,
+    /// Most new firms per good and tick.
+    pub entrants: u32,
 }
 
 impl Default for Industry {
@@ -46,6 +48,7 @@ impl Default for Industry {
             arrival: 0,
             adjustment: 0,
             patience: 0,
+            entrants: 1,
         }
     }
 }
@@ -338,8 +341,8 @@ impl Simulation {
         }
     }
 
-    /// Found at most one firm for each good, if it pays, with the money and goods of someone who
-    /// can spare them, by lot.
+    /// Found firms for each good, if one pays, with the money and goods of people who can spare
+    /// them, by lot. Nobody founds two for the same good in one tick.
     #[instrument(level = "trace", skip_all)]
     pub(crate) fn found(&mut self, industry: Industry, next: u32, flows: &mut Flows) {
         // Without a wage, the cheapest worker would come for what they asked.
@@ -348,33 +351,41 @@ impl Simulation {
         let (cash, capital) = (u64::from(industry.cash), u64::from(industry.capital));
         for good in 0..self.config.goods() {
             let price = self.prices[good];
-            let is_closed =
-                |&number: &usize| self.firms.get(number).is_none_or(|f| f.owner.is_none());
-            let number = (good..).step_by(self.config.goods()).find(is_closed).expect("a number");
-            if number >= Config::FIRMS_MAX as usize
-                || price == 0
-                || !industry.pays_back(price, wage, self.asks.len() as u64, next)
-            {
+            if price == 0 || !industry.pays_back(price, wage, self.asks.len() as u64, next) {
                 continue;
             }
             let draws = Draws(self.config.seed);
-            let able = self.agents.iter_mut().filter(|agent| {
+            let able = self.agents.iter().enumerate().filter(|(_, agent)| {
                 agent.cash >= cash
                     && agent.wealth[good] > capital + u64::from(agent.metabolism[good])
             });
-            let founder = able.max_by_key(|agent| {
-                (draws.value(Purpose::Founding, self.tick, agent.id), agent.id)
-            });
-            let Some(founder) = founder else { continue };
-            founder.cash -= cash;
-            founder.wealth[good] -= capital;
-            flows.money.staked += cash;
-            flows.staked[good] += capital;
-            flows.founded += 1;
-            if number >= self.firms.len() {
-                self.firms.resize(number + 1, Firm::default());
+            let mut founders: Vec<_> = able
+                .map(|(slot, agent)| {
+                    Reverse((draws.value(Purpose::Founding, self.tick, agent.id), agent.id, slot))
+                })
+                .collect();
+            let entrants = industry.entrants as usize;
+            if entrants < founders.len() {
+                founders.select_nth_unstable(entrants);
+                founders.truncate(entrants);
             }
-            self.firms[number] = Firm { owner: Some(founder.id), cash, capital, ..Firm::default() };
+            founders.sort_unstable();
+            let mut numbers = (good..Config::FIRMS_MAX as usize).step_by(self.config.goods());
+            for Reverse((_, id, slot)) in founders {
+                let is_closed =
+                    |&number: &usize| self.firms.get(number).is_none_or(|f| f.owner.is_none());
+                let Some(number) = numbers.find(is_closed) else { break };
+                let founder = &mut self.agents[slot];
+                founder.cash -= cash;
+                founder.wealth[good] -= capital;
+                flows.money.staked += cash;
+                flows.staked[good] += capital;
+                flows.founded += 1;
+                if number >= self.firms.len() {
+                    self.firms.resize(number + 1, Firm::default());
+                }
+                self.firms[number] = Firm { owner: Some(id), cash, capital, ..Firm::default() };
+            }
         }
     }
 

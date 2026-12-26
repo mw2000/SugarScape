@@ -9,9 +9,9 @@ use crate::{
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 /// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
-const SETTINGS: usize = 48 + 2 * Government::BRACKETS_MAX;
+const SETTINGS: usize = 49 + 2 * Government::BRACKETS_MAX;
 /// Magic, version, settings, the seed, tick, identities, population, number of firms, treasury,
 /// the bank's two sides, and two prices.
 const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 4 * 4 + 5 * 8;
@@ -309,7 +309,7 @@ impl Simulation {
         }
         let vote = government.and_then(|government| government.vote);
         put(&vote.map_or([0; 2], |vote| [vote.step, u32::from(vote.by == Franchise::Cash)]));
-        put(&config.industry.map_or([0; 9], |industry| {
+        put(&config.industry.map_or([0; 10], |industry| {
             [
                 industry.firms,
                 industry.cash,
@@ -320,6 +320,7 @@ impl Simulation {
                 industry.arrival,
                 industry.adjustment,
                 industry.patience,
+                industry.entrants,
             ]
         }));
         put(&config.credit.map_or([0; 4], |credit| {
@@ -466,6 +467,7 @@ impl Reader<'_> {
             arrival: self.u32()?,
             adjustment: self.u32()?,
             patience: self.u32()?,
+            entrants: self.u32()?,
         };
         Ok((industry.firms > 0).then_some(industry))
     }

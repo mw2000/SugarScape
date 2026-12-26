@@ -104,7 +104,9 @@ impl Config {
     /// Most deals per pair and tick.
     pub const TRADE_MAX: u32 = 1 << 10;
     /// Most money per founder, and per transfer.
-    pub const CASH_MAX: u32 = 1 << 18;
+    pub const CASH_MAX: u32 = 1 << 24;
+    /// Most money of all founders together.
+    pub const MONEY_MAX: u64 = 1 << 44;
     /// Most money created per period.
     pub const MINT_MAX: u32 = 1 << 24;
     /// Most auctions per good and tick.
@@ -153,6 +155,10 @@ impl Config {
             (within(self.wealth, Self::WEALTH_MAX), "wealth out of range"),
             (self.trade <= Self::TRADE_MAX, "trade out of range"),
             (self.cash <= Self::CASH_MAX, "cash out of range"),
+            (
+                u64::from(self.agents) * u64::from(self.cash) <= Self::MONEY_MAX,
+                "founders have too much cash together",
+            ),
             (self.cash > 0 || self.market.is_none(), "a market needs cash"),
             (self.cash > 0 || self.government.is_none(), "a government needs cash"),
             (
@@ -194,6 +200,7 @@ impl Config {
             (industry.arrival <= Self::TICKS_MAX, "arrival out of range"),
             (industry.adjustment <= whole, "adjustment out of range"),
             (industry.patience <= Self::TICKS_MAX, "patience out of range"),
+            (within(industry.entrants, Self::FIRMS_MAX), "entrants out of range"),
             (within(credit.reserve, Self::RESERVE_MAX), "reserve out of range"),
             (within(credit.leverage, Self::LEVERAGE_MAX), "leverage out of range"),
             (credit.interest <= whole, "interest out of range"),
@@ -324,10 +331,10 @@ const _: () = {
 // Income over a period fits u64: at most all money for one unit of each good in every auction,
 // and once a tick as wages, as dividends, and from the bank.
 const _: () = {
-    let founded = Config::CELLS_MAX as u128 * Config::CASH_MAX as u128;
     let firms = Config::FIRMS_MAX as u128 * Config::CASH_MAX as u128;
     let bank = Config::RESERVE_MAX as u128 * (1 + Config::LEVERAGE_MAX as u128);
-    let money = founded + firms + bank + Config::MINT_MAX as u128 * Config::TICKS_MAX as u128;
+    let minted = Config::MINT_MAX as u128 * Config::TICKS_MAX as u128;
+    let money = Config::MONEY_MAX as u128 + firms + bank + minted;
     let streams = (2 * Config::ROUNDS_MAX as u128 + 3) * Config::PERIOD_MAX as u128;
     assert!(money * streams < 1 << 64);
 };

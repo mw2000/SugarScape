@@ -126,14 +126,15 @@ impl Targets {
                 &mut industry.arrival,
                 &mut industry.adjustment,
                 &mut industry.patience,
+                &mut industry.entrants,
                 &mut credit.reserve,
                 &mut credit.leverage,
                 &mut credit.interest,
                 &mut credit.collateral,
                 &mut vote.step,
             ];
-            let choice = random.below(44) as usize;
-            *fields.into_iter().nth(choice).expect("forty-four fields") = value;
+            let choice = random.below(45) as usize;
+            *fields.into_iter().nth(choice).expect("forty-five fields") = value;
             let [low_rate, high_from, high_rate] = brackets;
             government.income_tax = vec![[0, low_rate], [high_from, high_rate]];
             government.vote = (random.below(4) == 0).then_some(vote);

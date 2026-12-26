@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sugarscape_engine::{Agent, Credit, Firm, Flows, Industry, Purpose, Simulation};
+use sugarscape_engine::{Agent, Config, Credit, Firm, Flows, Industry, Purpose, Simulation};
 
 use crate::Oracle;
 
@@ -238,19 +238,15 @@ impl Oracle {
             Firm { owner: None, cash: 0, stock: 0, capital: 0, debt: 0, ask: 0, idle: 0 };
     }
 
-    /// Let someone open a firm for each good if it promises to return its capital in time.
+    /// Let people open firms for each good if one promises to return its capital in time.
     pub(crate) fn launch(&mut self, industry: Industry, engine: &Simulation, flows: &mut Flows) {
         for good in self.goods.clone() {
             let price = self.prices[good];
             if industry.patience == 0 || price == 0 || !self.promises(industry, price, flows) {
                 continue;
             }
-            let mut number = good;
-            while self.firms.get(number).is_some_and(|firm| firm.owner.is_some()) {
-                number += self.goods.len();
-            }
             let capital = u64::from(industry.capital);
-            let founder = self
+            let mut lots: Vec<(u64, u32)> = self
                 .agents
                 .values()
                 .filter(|agent| {
@@ -259,21 +255,31 @@ impl Oracle {
                     is_fed && agent.cash >= industry.cash.into()
                 })
                 .map(|agent| (engine.draw(Purpose::Founding, agent.id), agent.id))
-                .max();
-            let Some((_, id)) = founder else { continue };
-            let founder = self.agents.get_mut(&id).expect("alive");
-            founder.cash -= u64::from(industry.cash);
-            founder.wealth[good] -= capital;
-            flows.money.staked += u64::from(industry.cash);
-            flows.staked[good] += capital;
-            flows.founded += 1;
-            let closed =
-                Firm { owner: None, cash: 0, stock: 0, capital: 0, debt: 0, ask: 0, idle: 0 };
-            while self.firms.len() <= number {
-                self.firms.push(closed);
+                .collect();
+            lots.sort_unstable();
+            for _ in 0..industry.entrants {
+                let Some((_, id)) = lots.pop() else { break };
+                let mut number = good;
+                while self.firms.get(number).is_some_and(|firm| firm.owner.is_some()) {
+                    number += self.goods.len();
+                }
+                if number >= Config::FIRMS_MAX as usize {
+                    break;
+                }
+                let founder = self.agents.get_mut(&id).expect("alive");
+                founder.cash -= u64::from(industry.cash);
+                founder.wealth[good] -= capital;
+                flows.money.staked += u64::from(industry.cash);
+                flows.staked[good] += capital;
+                flows.founded += 1;
+                let closed =
+                    Firm { owner: None, cash: 0, stock: 0, capital: 0, debt: 0, ask: 0, idle: 0 };
+                while self.firms.len() <= number {
+                    self.firms.push(closed);
+                }
+                let cash = industry.cash.into();
+                self.firms[number] = Firm { owner: Some(id), cash, capital, ..closed };
             }
-            let cash = industry.cash.into();
-            self.firms[number] = Firm { owner: Some(id), cash, capital, ..closed };
         }
     }
 

@@ -55,7 +55,7 @@ impl Workload {
                 config.market = Some(Market::default());
                 config.government = Some(Government {
                     income_tax: vec![[0, 2_500]],
-                    transfer: Config::CASH_MAX,
+                    transfer: 1 << 18,
                     ..Government::default()
                 });
                 config.industry = Some(Industry {
