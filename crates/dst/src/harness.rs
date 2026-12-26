@@ -89,6 +89,7 @@ impl Case {
             torus: random.below(2) == 1,
             landscape: [Landscape::Peaks, Landscape::Scattered][random.below(2) as usize],
             seed,
+            mixed_ages: random.below(2) == 1,
         };
         Self { config, shocks: Vec::new(), input: Value::Null }
     }

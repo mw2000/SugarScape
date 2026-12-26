@@ -43,7 +43,10 @@ impl Oracle {
             assert!(within(agent.metabolism[1], config.spice.unwrap_or([0, 0])));
             let spice = if config.spice.is_some() { endowment } else { 0 };
             assert_eq!(agent.wealth, [endowment, spice]);
-            assert_eq!((agent.born, agent.origin), (0, None));
+            assert_eq!(agent.origin, None);
+            // The youngest are newborn, and the oldest die in the first tick.
+            let oldest = if config.mixed_ages { i64::from(agent.lifespan) - 1 } else { 0 };
+            assert!((-oldest..=0).contains(&i64::from(agent.born)), "an impossible first age");
             assert_eq!((agent.cash, agent.income), (config.cash.into(), 0));
         }
         let goods = if config.spice.is_some() { vec![0, 1] } else { vec![0] };
@@ -231,7 +234,8 @@ impl Oracle {
                 agent.wealth[good] = (agent.wealth[good] + harvest).saturating_sub(need);
                 starved |= agent.wealth[good] == 0;
             }
-            if starved || self.tick >= agent.born + agent.lifespan {
+            if starved || i64::from(self.tick) >= i64::from(agent.born) + i64::from(agent.lifespan)
+            {
                 flows.deaths += 1;
                 dead.push(agent);
             } else {
@@ -353,9 +357,11 @@ impl Oracle {
             .agents
             .values()
             .filter(|agent| {
-                let age = self.tick - agent.born;
+                let age = i64::from(self.tick) - i64::from(agent.born);
                 let rich = |&good: &usize| agent.wealth[good] > u64::from(self.config.wealth);
-                ages[0] <= age && age <= ages[1] && self.goods.iter().all(rich)
+                i64::from(ages[0]) <= age
+                    && age <= i64::from(ages[1])
+                    && self.goods.iter().all(rich)
             })
             .map(|agent| agent.id)
             .collect();
@@ -389,7 +395,7 @@ impl Oracle {
                 position,
                 vision: from(0).vision,
                 metabolism: [from(1).metabolism[0], from(2).metabolism[1]],
-                born: self.tick,
+                born: i32::try_from(self.tick).expect("a short history"),
                 lifespan: from(3).lifespan,
                 wealth: [0, 0],
                 cash: 0,

@@ -101,6 +101,7 @@ class World(TypedDict, total=False):
     - `landscape`: "peaks", or "scattered" for the same cells in random places.
     - `wealth`: units of each good per founder, and the price of a child to its parents.
     - `vision`, `metabolism`, `lifespan`: ranges of traits.
+    - `mixed_ages`: whether founders start at any age below their lifespan, and not as newborns.
     - `spice`: range of the need for a second good. Without it there is only sugar.
     - `trade`: most barter deals per pair of neighbors and tick.
     - `fertility`: range of ages at which people have children.
@@ -119,6 +120,7 @@ class World(TypedDict, total=False):
     vision: list[int]
     metabolism: list[int]
     lifespan: list[int]
+    mixed_ages: bool
     spice: list[int]
     trade: int
     fertility: list[int]

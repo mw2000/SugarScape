@@ -42,7 +42,7 @@ impl Targets {
     /// Size of an agent in a snapshot.
     const AGENT_BYTES: usize = 76;
     /// Size of everything before the land.
-    const HEADER_BYTES: usize = 324;
+    const HEADER_BYTES: usize = 328;
     /// Size of a firm in a snapshot.
     const FIRM_BYTES: usize = 48;
     const CORPUS: [&str; 13] = [
@@ -166,6 +166,7 @@ impl Targets {
         config.government = config.government.take().filter(|_| is_kept());
         config.industry = config.industry.filter(|_| is_kept());
         config.credit = config.credit.filter(|_| is_kept());
+        config.mixed_ages ^= !is_kept();
     }
 
     fn snapshot(case: &mut Case, random: &mut Random) {
@@ -211,8 +212,8 @@ impl Targets {
                 }
                 // Copy one setting over another, or move the treasury.
                 4 if random.below(2) == 0 => {
-                    let from = random.below(81) as usize * 4;
-                    let to = random.below(81) as usize * 4;
+                    let from = random.below(82) as usize * 4;
+                    let to = random.below(82) as usize * 4;
                     if from.max(to) + 4 <= bytes.len() {
                         bytes.copy_within(from..from + 4, to);
                     }
@@ -242,13 +243,15 @@ impl Targets {
     fn is_possible(simulation: &Simulation) {
         let (config, agents) = (simulation.config(), simulation.agents());
         assert!(
-            agents.is_sorted_by(|a, b| a.id < b.id && a.born <= b.born),
+            agents.is_sorted_by(|a, b| a.id < b.id && (b.origin.is_none() || a.born <= b.born)),
             "identities do not follow births"
         );
         for agent in agents {
             assert!(agent.wealth[0] > 0, "the starved were restored");
             assert_eq!(agent.wealth[1] > 0, config.spice.is_some(), "spice out of place");
             assert_eq!(agent.origin.is_none(), agent.id < config.agents, "a founder has parents");
+            let is_old = agent.born < 0;
+            assert!(!is_old || config.mixed_ages && agent.origin.is_none(), "born too early");
             if let Some(Origin { parents: [a, b], .. }) = agent.origin {
                 assert!(a != b && a < agent.id && b < agent.id, "impossible parents");
             }

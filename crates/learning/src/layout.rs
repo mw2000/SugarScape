@@ -50,7 +50,7 @@ impl Layout {
     ) {
         let simulation = &world.simulation;
         let config = simulation.config();
-        let age = simulation.tick() - agent.born;
+        let age = agent.age(simulation.tick());
         if self.own {
             columns.extend([
                 log(agent.wealth[0]),

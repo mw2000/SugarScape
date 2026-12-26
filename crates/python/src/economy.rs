@@ -117,7 +117,7 @@ impl PyEconomy {
         self.column(&table, "id", |agent| agent.id)?;
         self.column(&table, "x", |agent| agent.position % width)?;
         self.column(&table, "y", |agent| agent.position / width)?;
-        self.column(&table, "age", |agent| tick - agent.born)?;
+        self.column(&table, "age", |agent| agent.age(tick))?;
         self.column(&table, "lifespan", |agent| agent.lifespan)?;
         self.column(&table, "vision", |agent| agent.vision)?;
         self.column(&table, "sugar_metabolism", |agent| agent.metabolism[0])?;

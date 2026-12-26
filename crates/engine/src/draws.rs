@@ -43,6 +43,8 @@ pub enum Purpose {
     Turn = 20,
     /// Where someone moves without looking.
     Search = 21,
+    /// A founder's age, where ages are mixed.
+    Age = 22,
 }
 
 /// Counter-based randomness: a pure function of seed, purpose, tick, and entity.

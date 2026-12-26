@@ -96,9 +96,10 @@ impl Simulation {
     pub fn new(config: Config) -> Result<Self, Error> {
         config.validate()?;
         let draws = Draws(config.seed);
-        let agents = (0..)
-            .zip(Terrain::placements(&config))
-            .map(|(id, position)| Agent {
+        let found = |(id, position)| {
+            let lifespan = draws.within(Purpose::Lifespan, id, config.lifespan);
+            let age = if config.mixed_ages { draws.below(Purpose::Age, id, lifespan) } else { 0 };
+            Agent {
                 id,
                 position,
                 vision: draws.within(Purpose::Vision, id, config.vision),
@@ -106,14 +107,15 @@ impl Simulation {
                     draws.within(Purpose::Metabolism, id, config.metabolism),
                     config.spice.map_or(0, |range| draws.within(Purpose::Spice, id, range)),
                 ],
-                born: 0,
-                lifespan: draws.within(Purpose::Lifespan, id, config.lifespan),
+                born: -i32::try_from(age).expect("lifespans are limited"),
+                lifespan,
                 wealth: [config.wealth.into(), config.spice.map_or(0, |_| config.wealth.into())],
                 cash: config.cash.into(),
                 income: 0,
                 origin: None,
-            })
-            .collect();
+            }
+        };
+        let agents = (0..).zip(Terrain::placements(&config)).map(found).collect();
         let capacities = Terrain::capacities(&config);
         let firms = config.industry.map_or(Vec::new(), |industry| {
             let found = |owner| Firm {
@@ -447,7 +449,7 @@ impl Simulation {
                 agent.position = target;
             }
             let works = employed.get(slot as usize).is_some_and(|&works| works);
-            let mut survives = next - agent.born < agent.lifespan;
+            let mut survives = agent.age(next) < agent.lifespan;
             for good in 0..goods {
                 let harvest = if works {
                     0

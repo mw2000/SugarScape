@@ -28,6 +28,9 @@ pub struct Config {
     pub regrowth: u32,
     /// Inclusive range the age at death is drawn from.
     pub lifespan: [u32; 2],
+    /// Whether founders start at every age they can have, each equally likely. Otherwise all are
+    /// newborn, and die at about the same time.
+    pub mixed_ages: bool,
     /// Initial units of each good per founder, and the price of a child to its parents.
     pub wealth: u32,
     /// Inclusive range vision is drawn from.
@@ -69,6 +72,7 @@ impl Default for Config {
             capacity: 4,
             regrowth: 1,
             lifespan: [1_000, 1_000],
+            mixed_ages: false,
             wealth: 15,
             vision: [1, 6],
             metabolism: [1, 4],

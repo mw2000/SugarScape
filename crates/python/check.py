@@ -235,6 +235,12 @@ def economy() -> None:
     assert wide.land.shape == (1, 10, 30)
     assert not wide.land[0, standing["y"], standing["x"]].any()
 
+    # Founders of mixed ages are of every age alike.
+    crowd = Economy(width=60, height=60, agents=3_000, lifespan=[60, 100], mixed_ages=True).agents()
+    fifths = np.histogram(crowd["age"] / crowd["lifespan"], bins=5, range=(0, 1))[0]
+    assert all(500 < count < 700 for count in fifths), fifths
+    assert (crowd["age"] < crowd["lifespan"]).all()
+
     # Seldom looking does not change what is seen.
     seldom = Economy(seed=5, **ECONOMY).run(35, every=10).history(["gini", "population"])
     assert seldom["tick"].tolist() == [10, 20, 30, 35]

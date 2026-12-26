@@ -9,15 +9,15 @@ use crate::{
 
 const MAGIC: &[u8; 4] = b"SGRS";
 /// Bump when the layout or the transition changes: old snapshots would continue differently.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 /// Number of `u32` settings. Income tax brackets always take their greatest number of slots.
-const SETTINGS: usize = 47 + 2 * Government::BRACKETS_MAX;
+const SETTINGS: usize = 48 + 2 * Government::BRACKETS_MAX;
 /// Magic, version, settings, the seed, tick, identities, population, number of firms, treasury,
 /// the bank's two sides, and two prices.
 const HEADER_BYTES: u64 = 4 + 4 + SETTINGS as u64 * 4 + 8 + 4 * 4 + 5 * 8;
 /// One good on one cell.
 const SITE_BYTES: u64 = 4;
-/// Nine `u32` fields, two holdings, cash, income, and the wealth of the parents.
+/// Nine 32-bit fields, two holdings, cash, income, and the wealth of the parents.
 const AGENT_BYTES: u64 = 9 * 4 + 5 * 8;
 /// Owner, idle ticks, cash, stock, capital, debt, and price.
 const FIRM_BYTES: u64 = 2 * 4 + 5 * 8;
@@ -230,7 +230,9 @@ impl Simulation {
     ) -> Result<(), Error> {
         let within = |value, [low, high]: [u32; 2]| (low..=high).contains(&value);
         let family = match agent.origin {
-            None => agent.id < config.agents && agent.born == 0,
+            None => {
+                agent.id < config.agents && (agent.born == 0 || config.mixed_ages && agent.born < 0)
+            }
             Some(Origin { parents: [a, b], .. }) => {
                 agent.id >= config.agents && agent.born > 0 && a != b && a.max(b) < agent.id
             }
@@ -242,14 +244,17 @@ impl Simulation {
         let checks = [
             (agent.id < identities, "unknown identity"),
             (previous.is_none_or(|p| p.id < agent.id), "identities are not sorted and unique"),
-            (previous.is_none_or(|p| p.born <= agent.born), "births are out of order"),
+            (
+                previous.is_none_or(|p| agent.origin.is_none() || p.born <= agent.born),
+                "births are out of order",
+            ),
             (family, "impossible origin"),
             (agent.position < config.cells(), "an agent is off the map"),
             (within(agent.vision, config.vision), "vision outside its range"),
             (within(agent.metabolism[0], config.metabolism), "metabolism outside its range"),
             (within(agent.lifespan, config.lifespan), "lifespan outside its range"),
             (
-                tick.checked_sub(agent.born).is_some_and(|age| age < agent.lifespan),
+                i64::from(agent.born) <= i64::from(tick) && agent.age(tick) < agent.lifespan,
                 "impossible age",
             ),
             (agent.wealth[0] > 0, "a starved agent is alive"),
@@ -321,6 +326,7 @@ impl Simulation {
             [credit.reserve, credit.leverage, credit.interest, credit.collateral]
         }));
         put(&[u32::from(config.torus), u32::from(config.landscape == Landscape::Scattered)]);
+        put(&[u32::from(config.mixed_ages)]);
         assert!(slots.next().is_none(), "every slot is used");
         settings
     }
@@ -360,7 +366,7 @@ impl Simulation {
                 agent.vision,
                 agent.metabolism[0],
                 agent.metabolism[1],
-                agent.born,
+                agent.born.cast_unsigned(),
                 agent.lifespan,
                 parents[0],
                 parents[1],
@@ -509,6 +515,7 @@ impl Reader<'_> {
             credit: self.credit()?,
             torus: self.flag()?,
             landscape: if self.flag()? { Landscape::Scattered } else { Landscape::Peaks },
+            mixed_ages: self.flag()?,
             seed: self.u64()?,
         })
     }
@@ -516,7 +523,8 @@ impl Reader<'_> {
     fn agent(&mut self) -> Result<Agent, Error> {
         let (id, position, vision) = (self.u32()?, self.u32()?, self.u32()?);
         let metabolism = self.range()?;
-        let (born, lifespan, parents) = (self.u32()?, self.u32()?, self.range()?);
+        let (born, lifespan) = (self.u32()?.cast_signed(), self.u32()?);
+        let parents = self.range()?;
         let wealth = [self.u64()?, self.u64()?];
         let (cash, income, inherited) = (self.u64()?, self.u64()?, self.u64()?);
         let origin = match (parents, inherited) {

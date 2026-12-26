@@ -124,7 +124,7 @@ impl Simulation {
     fn is_fertile(&self, slot: u32, [from, until]: [u32; 2], next: u32) -> bool {
         let agent = &self.agents[slot as usize];
         let endowed = |good: usize| agent.wealth[good] > u64::from(self.config.wealth);
-        (from..=until).contains(&(next - agent.born))
+        (from..=until).contains(&agent.age(next))
             && (0..self.config.goods()).all(endowed)
             && !self.mated[slot as usize]
     }
@@ -145,7 +145,7 @@ impl Simulation {
             position,
             vision: inherit(0).vision,
             metabolism: [inherit(1).metabolism[0], inherit(2).metabolism[1]],
-            born: next,
+            born: i32::try_from(next).expect("ticks are limited"),
             lifespan: inherit(3).lifespan,
             wealth: [0; 2],
             cash: 0,

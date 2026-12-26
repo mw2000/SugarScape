@@ -14,8 +14,8 @@ pub struct Agent {
     pub vision: u32,
     /// Sugar and spice needed per tick. Spice is zero in a world without it.
     pub metabolism: [u32; 2],
-    /// Completed ticks at birth. Zero for founders.
-    pub born: u32,
+    /// Completed ticks at birth. Zero or less for founders, who can start older.
+    pub born: i32,
     /// Age at which the agent dies.
     pub lifespan: u32,
     /// Goods held.
@@ -26,6 +26,19 @@ pub struct Agent {
     pub income: u64,
     /// Family the agent was born into. Founders have none.
     pub origin: Option<Origin>,
+}
+
+impl Agent {
+    /// Ticks lived after some completed ticks of the world.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the agent was not yet born.
+    #[must_use]
+    pub fn age(&self, tick: u32) -> u32 {
+        let age = i64::from(tick) - i64::from(self.born);
+        u32::try_from(age).expect("the living were born and never outlive u32")
+    }
 }
 
 /// Circumstances of a birth.
