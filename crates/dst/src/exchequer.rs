@@ -102,10 +102,13 @@ impl Oracle {
         engine: &Simulation,
     ) -> (Book<Buyer>, Book<Seller>) {
         let rate = self.config.government.as_ref().map_or(0, |g| g.sales_tax);
-        // Nobody can be paid more than all money of agents and firms.
+        // Nobody can be paid more than all money of agents and firms, and what firms can borrow.
         let everything: u64 =
             self.agents.values().map(|agent| agent.cash + agent.deposit).sum::<u64>()
-                + self.firms.iter().map(|firm| firm.cash).sum::<u64>();
+                + (0..self.firms.len())
+                    .filter(|&number| self.firms[number].owner.is_some())
+                    .map(|number| self.firms[number].cash + self.borrowable(number))
+                    .sum::<u64>();
         let mut bids = BTreeMap::new();
         let mut asks = BTreeMap::new();
         for agent in self.agents.values() {
