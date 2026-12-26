@@ -45,6 +45,8 @@ target/release/sugarscape run experiments/inequality.toml
 target/release/sugarscape sweep experiments/scarcity.toml
 target/release/sugarscape compare results/inequality/vision results/inequality/both
 target/release/sugarscape replay results/inequality/both
+target/release/sugarscape validate results/inequality
+target/release/sugarscape reproduce results/inequality
 target/release/sugarscape classic models/yard-sale.toml
 target/release/sugarscape inspect results/inequality/both/1.snapshot
 target/release/sugarscape benchmark --agents 100000
@@ -53,7 +55,10 @@ target/release/sugarscape benchmark --agents 100000
 Each arm of a study is a directory with a `manifest.json`, and per seed a
 Parquet file of ticks and a final snapshot. `replay` reruns an arm from its
 manifest and names the first interval where a fingerprint differs. A study
-never overwrites earlier results.
+never overwrites earlier results. Its `study.json` records the command, the
+program, the machine, and a BLAKE3 hash of every file; `validate` checks the
+files against it and against one another without simulating, and `reproduce`
+runs the experiment again and requires the same files.
 
 An experiment is a TOML file: a shared `[world]`, then `[[arms]]` that
 override it or add shocks, or a `[sweep]` over settings. `branch = 100` runs
@@ -111,7 +116,7 @@ a change of model version, which a change that alters any history must make; sna
 different version can read; and the last digits of floating-point statistics on another platform,
 although every count and sum behind them is an exact integer. To let others repeat a result, give the
 commit, the model version, and the experiment file or script; a study from the command line also keeps
-a manifest per arm. In Python, `Economy.fingerprint` hashes the whole state:
+a manifest per arm and a record that `sugarscape validate` and `sugarscape reproduce` check. In Python, `Economy.fingerprint` hashes the whole state:
 
 ```python
 import sugarscape as ss

@@ -6,6 +6,7 @@ use sugarscape_metrics::Metrics;
 use tracing::instrument;
 
 use crate::course::Course;
+use crate::record::Record;
 use crate::{Error, Experiment, Manifest, Run};
 
 /// An experiment being executed into a directory.
@@ -15,12 +16,17 @@ pub(crate) struct Study<'a> {
 }
 
 impl<'a> Study<'a> {
-    /// Run every arm on every seed and publish the results as `parent/name`.
+    /// The experiment file, as given, at the top of a study.
+    pub(crate) const SOURCE: &str = "experiment.toml";
+
+    /// Run every arm on every seed and publish the results as `parent/name`, sealed by a
+    /// record of the command that wrote them.
     pub(crate) fn execute(
         experiment: &'a Experiment,
         source: &str,
         parent: &Path,
         workers: usize,
+        command: &str,
     ) -> Result<PathBuf, Error> {
         let published = parent.join(&experiment.name);
         if published.exists() {
@@ -33,7 +39,7 @@ impl<'a> Study<'a> {
         for arm in &experiment.arms {
             fs::create_dir_all(directory.join(&arm.name))?;
         }
-        fs::write(directory.join("experiment.toml"), source)?;
+        fs::write(directory.join(Self::SOURCE), source)?;
 
         let study = Self { experiment, directory };
         let mut seeds = experiment.each_seed(workers, |seed| study.run_seed(seed))?;
@@ -57,6 +63,7 @@ impl<'a> Study<'a> {
             let text = serde_json::to_string_pretty(&manifest)?;
             fs::write(study.directory.join(&arm.name).join(Manifest::FILE), text)?;
         }
+        Record::seal(&study.directory, &published.display().to_string(), command, workers)?;
         fs::rename(&study.directory, &published)?;
         Ok(published)
     }

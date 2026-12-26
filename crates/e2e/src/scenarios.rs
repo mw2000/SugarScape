@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write as _;
 use std::panic::catch_unwind;
+use std::path::Path;
 use std::process::ExitCode;
 
 use parquet::file::reader::{FileReader as _, SerializedFileReader};
@@ -73,13 +74,14 @@ shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
 "#;
 
 impl Scenarios {
-    const ALL: [(&str, fn()); 13] = [
+    const ALL: [(&str, fn()); 14] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
         ("reform", Self::arms_can_change_policy_at_the_branch),
         ("nested", Self::nested_branches_replay),
         ("replay", Self::replay_locates_divergence),
+        ("record", Self::studies_validate_and_reproduce),
         ("sweep", Self::sweep_covers_every_combination),
         ("refusals", Self::bad_input_is_refused_without_traces),
         ("statistics", Self::statistics_match_hand_calculations),
@@ -113,9 +115,15 @@ impl Scenarios {
         let many = program.succeed(&["run", "design.toml", "--out", "many", "--jobs", "8"]);
         assert!(one.stdout.contains("shocked against control: 5 paired seeds"), "{}", one.stdout);
         assert_eq!(one.stdout.replace("one", "many"), many.stdout);
-        // Two arms of five seeds with two files each, two manifests, and the design.
-        assert_eq!(program.files("one").len(), 23);
-        assert!(program.files("one") == program.files("many"), "workers changed a result");
+        // Two arms of five seeds with two files each, two manifests, the design, and the record
+        // of how it ran, which names its workers.
+        let results = |out: &str| {
+            let mut files = program.files(out);
+            files.retain(|(path, _)| !path.ends_with("study.json"));
+            files
+        };
+        assert_eq!(program.files("one").len(), 24);
+        assert!(results("one") == results("many"), "workers changed a result");
 
         let compared = program.succeed(&["compare", "one/study/control", "many/study/shocked"]);
         assert!(one.stdout.contains(compared.stdout.trim()), "{}", compared.stdout);
@@ -471,6 +479,123 @@ interventions = [
         assert_eq!(diverged.code, Some(1));
         assert!(diverged.stderr.contains("seed 7 diverges after tick 10, by tick 20"));
         assert!(diverged.stderr.contains(r#""level":"ERROR""#), "{}", diverged.stderr);
+    }
+
+    fn studies_validate_and_reproduce() {
+        // The file, its new contents or none, whether to rehash, the command, and its complaint.
+        type Tamper<'a> = (&'a str, Option<Vec<u8>>, bool, &'a str, &'a str);
+        let program = Program::new("record");
+        Self::design(&program, DESIGN);
+        let _ = program.succeed(&["run", "design.toml", "--out", "honest"]);
+        let validated = program.succeed(&["validate", "honest/study"]);
+        assert_eq!(
+            validated.stdout,
+            "2 arms of 5 seeds agree with their record and with one another\n"
+        );
+        let reproduced = program.succeed(&["reproduce", "honest/study", "--jobs", "1"]);
+        assert_eq!(reproduced.stdout, "23 files reproduced\n");
+        let record: Value = serde_json::from_slice(
+            &fs::read(program.directory.join("honest/study/study.json")).expect("a record"),
+        )
+        .expect("JSON");
+        assert_eq!(record["command"], "sugarscape run design.toml --out honest");
+        assert_eq!(record["checks"][1], "sugarscape reproduce honest/study");
+
+        // Each change is made to a fresh copy. Those marked `true` also rehash the record, as
+        // someone covering their tracks would.
+        let copy = |name: &str| fs::read(program.directory.join("honest/study").join(name));
+        let parquet = copy("control/8.parquet").expect("a table");
+        let snapshot = copy("control/8.snapshot").expect("a state");
+        let manifest = String::from_utf8(copy("shocked/manifest.json").expect("a manifest"));
+        let manifest = manifest.expect("text");
+        let fingerprint = manifest.split("\"fingerprint\": \"").nth(1).expect("a fingerprint");
+        let fingerprint = &fingerprint[..64];
+        let flipped = {
+            let mut bytes = copy("control/7.parquet").expect("a table");
+            bytes[40] ^= 1;
+            bytes
+        };
+        let cases: [Tamper<'_>; 8] = [
+            (
+                "control/7.parquet",
+                Some(flipped),
+                false,
+                "validate",
+                "control/7.parquet has changed",
+            ),
+            (
+                "control/notes.txt",
+                Some(b"mine".to_vec()),
+                false,
+                "validate",
+                "control/notes.txt is not part",
+            ),
+            ("shocked/8.snapshot", None, false, "validate", "shocked/8.snapshot is missing"),
+            (
+                "shocked/manifest.json",
+                Some(manifest.replacen("\"tick\": 12", "\"tick\": 11", 1).into_bytes()),
+                true,
+                "validate",
+                "shocked/manifest.json: shocks differs from experiment.toml",
+            ),
+            (
+                "control/7.parquet",
+                Some(parquet),
+                true,
+                "validate",
+                "control, seed 7: the table has 25 rows, or its last",
+            ),
+            (
+                "control/7.snapshot",
+                Some(snapshot),
+                true,
+                "validate",
+                "control, seed 7: the final state is not",
+            ),
+            (
+                "experiment.toml",
+                Some(DESIGN.replace("replications = 5", "replications = 4").into_bytes()),
+                true,
+                "validate",
+                "control/11.parquet is not a file of experiment study",
+            ),
+            (
+                // Only the last fingerprint of a run can be checked without simulating.
+                "shocked/manifest.json",
+                Some(manifest.replacen(fingerprint, &"0".repeat(64), 1).into_bytes()),
+                true,
+                "reproduce",
+                "shocked/manifest.json differs when the experiment runs again",
+            ),
+        ];
+        for (index, (name, contents, rehash, command, reason)) in cases.into_iter().enumerate() {
+            let out = format!("tampered{index}");
+            let _ = program.succeed(&["run", "design.toml", "--out", &out]);
+            let study = format!("{out}/study");
+            Self::tamper(&program.directory.join(&study), name, contents.as_deref(), rehash);
+            if command == "reproduce" {
+                let _ = program.succeed(&["validate", &study]);
+            }
+            let refused = program.run(&[command, &study]);
+            assert_eq!(refused.code, Some(1), "{name}: {}", refused.stdout);
+            assert!(refused.stderr.contains(reason), "{name}: {}", refused.stderr);
+        }
+    }
+
+    /// Replace or remove a file of a study, and perhaps rehash it in the record.
+    fn tamper(study: &Path, name: &str, contents: Option<&[u8]>, rehash: bool) {
+        match contents {
+            Some(bytes) => fs::write(study.join(name), bytes).expect("writable"),
+            None => fs::remove_file(study.join(name)).expect("removable"),
+        }
+        if rehash {
+            let path = study.join("study.json");
+            let mut record: Value =
+                serde_json::from_slice(&fs::read(&path).expect("a record")).expect("JSON");
+            let hash = blake3::hash(contents.expect("contents"));
+            record["files"][name] = Value::String(hash.to_hex().to_string());
+            fs::write(&path, serde_json::to_vec(&record).expect("JSON")).expect("writable");
+        }
     }
 
     fn sweep_covers_every_combination() {

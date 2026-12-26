@@ -6,7 +6,9 @@ use std::sync::Arc;
 use parquet::column::writer::ColumnWriter;
 use parquet::errors::{ParquetError, Result};
 use parquet::file::properties::WriterProperties;
+use parquet::file::reader::{FileReader as _, SerializedFileReader};
 use parquet::file::writer::SerializedFileWriter;
+use parquet::record::Field;
 use parquet::schema::parser::parse_message_type;
 
 use sugarscape_engine::Config;
@@ -250,5 +252,37 @@ impl Metrics {
         group.close()?;
         writer.close()?;
         Ok(())
+    }
+
+    /// Read back a file of `write_parquet`: its number of rows, and whether its last row holds
+    /// exactly what this row would be written as.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the file cannot be read, or its columns are not those this version writes.
+    pub fn check_parquet(&self, path: &Path) -> Result<(usize, bool)> {
+        let reader = SerializedFileReader::new(File::open(path)?)?;
+        let schema = reader.metadata().file_metadata().schema_descr();
+        let names = schema.columns().iter().map(|column| column.name());
+        if !names.eq(COLUMNS.iter().map(|(name, _)| *name)) {
+            return Err(ParquetError::General("the columns are not those of this version".into()));
+        }
+        let (mut rows, mut last) = (0, None);
+        for row in reader.get_row_iter(None)? {
+            rows += 1;
+            last = Some(row?);
+        }
+        let Some(last) = last else { return Ok((0, false)) };
+        let same = last.get_column_iter().zip(&COLUMNS).all(|((_, field), (_, column))| {
+            match (field, column) {
+                (Field::ULong(value), Column::Count(read)) => *value == read(self),
+                (Field::Long(value), Column::Count(read)) => value.cast_unsigned() == read(self),
+                (Field::Double(value), Column::Real(read)) => {
+                    value.to_bits() == read(self).to_bits()
+                }
+                _ => false,
+            }
+        });
+        Ok((rows, same))
     }
 }

@@ -16,6 +16,7 @@ sugarscape-engine.workspace = true
 sugarscape-metrics.workspace = true
 sugarscape-experiments.workspace = true
 
+blake3.workspace = true
 parquet.workspace = true
 serde_json.workspace = true
 

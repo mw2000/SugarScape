@@ -675,6 +675,7 @@ dependencies = [
 name = "sugarscape-e2e"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "parquet",
  "serde_json",
  "sugarscape-engine",
@@ -696,6 +697,7 @@ dependencies = [
 name = "sugarscape-experiments"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "serde",
  "serde_json",
  "sugarscape-classics",

@@ -19,6 +19,8 @@ mod fork;
 mod manifest;
 pub use manifest::{Checkpoint, Manifest, Run};
 
+mod record;
+
 mod sample;
 
 mod study;

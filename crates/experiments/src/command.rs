@@ -11,6 +11,7 @@ use crate::benchmark::{Benchmark, Workload};
 use crate::classic::Classic;
 use crate::comparison::Comparison;
 use crate::fork::Fork;
+use crate::record::Record;
 use crate::study::Study;
 use crate::suite::Suite;
 use crate::telemetry::Telemetry;
@@ -21,6 +22,10 @@ const USAGE: &str = "usage:
   sugarscape sweep EXPERIMENT.toml [--out DIR] [--jobs N]   run every [sweep] combination
   sugarscape compare CONTROL_ARM_DIR TREATED_ARM_DIR        paired differences
   sugarscape replay ARM_DIR                                 rerun and verify fingerprints
+  sugarscape validate STUDY_DIR                             check a study's files, without
+                                                            simulating
+  sugarscape reproduce STUDY_DIR [--jobs N]                 validate, run again, and require
+                                                            the same files
   sugarscape classic MODEL.toml [--jobs N]                  run a published model
   sugarscape inspect FILE.snapshot                          describe a saved state
   sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases]
@@ -46,6 +51,9 @@ impl Runner {
             ["sweep", file, options @ ..] => Self::study(file, options, true),
             ["compare", control, treated] => Self::compare(control, treated),
             ["replay", directory] => Self::replay(directory),
+            ["validate", directory] => Self::validate(directory),
+            ["reproduce", directory] => Self::reproduce(directory, None),
+            ["reproduce", directory, "--jobs", jobs] => Self::reproduce(directory, Some(jobs)),
             ["classic", file] => Self::classic(file, None),
             ["classic", file, "--jobs", jobs] => Self::classic(file, Some(jobs)),
             ["inspect", file] => Self::inspect(file),
@@ -68,7 +76,10 @@ impl Runner {
         }
     }
 
-    fn study(file: &str, mut options: &[&str], sweep: bool) -> Result<String, Error> {
+    fn study(file: &str, options: &[&str], sweep: bool) -> Result<String, Error> {
+        let verb = if sweep { "sweep" } else { "run" };
+        let command = [&["sugarscape", verb, file], options].concat().join(" ");
+        let mut options = options;
         let mut parent = PathBuf::from("results");
         let mut workers = std::thread::available_parallelism()?.get();
         while let [option, value, rest @ ..] = options {
@@ -85,12 +96,12 @@ impl Runner {
         let source = std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
         let experiment = Experiment::parse(&source).map_err(|error| format!("{file}: {error}"))?;
         if source.parse::<toml::Table>()?.contains_key("sweep") != sweep {
-            let command = if sweep { "run" } else { "sweep" };
-            return Err(format!("{file}: use `sugarscape {command}` for this experiment").into());
+            let other = if sweep { "run" } else { "sweep" };
+            return Err(format!("{file}: use `sugarscape {other}` for this experiment").into());
         }
 
         Telemetry::log();
-        let directory = Study::execute(&experiment, &source, &parent, workers)?;
+        let directory = Study::execute(&experiment, &source, &parent, workers, &command)?;
         let mut report = vec![format!("{}\n", directory.display())];
         let control = Manifest::load(&directory.join(&experiment.arms[0].name))?;
         let mut comparisons = Vec::with_capacity(experiment.arms.len() - 1);
@@ -116,6 +127,20 @@ impl Runner {
         Telemetry::log();
         manifest.replay()?;
         Ok(format!("{} runs of {} ticks reproduced", manifest.runs.len(), manifest.ticks))
+    }
+
+    fn validate(directory: &str) -> Result<String, Error> {
+        let experiment = Record::validate(Path::new(directory))?;
+        let (arms, seeds) = (experiment.arms.len(), experiment.replications);
+        Ok(format!("{arms} arms of {seeds} seeds agree with their record and with one another"))
+    }
+
+    fn reproduce(directory: &str, jobs: Option<&str>) -> Result<String, Error> {
+        let available = std::thread::available_parallelism()?.get();
+        let workers = jobs.map_or(Ok(available), str::parse)?;
+        Telemetry::log();
+        let files = Record::reproduce(Path::new(directory), workers)?;
+        Ok(format!("{files} files reproduced"))
     }
 
     fn classic(file: &str, jobs: Option<&str>) -> Result<String, Error> {
