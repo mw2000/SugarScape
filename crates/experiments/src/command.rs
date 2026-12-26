@@ -89,16 +89,22 @@ impl Runner {
         let directory = Study::execute(&experiment, &source, &parent, workers)?;
         let mut report = vec![format!("{}\n", directory.display())];
         let control = Manifest::load(&directory.join(&experiment.arms[0].name))?;
+        let mut comparisons = Vec::with_capacity(experiment.arms.len() - 1);
         for arm in &experiment.arms[1..] {
             let treated = Manifest::load(&directory.join(&arm.name))?;
-            report.push(Comparison::between(&control, &treated)?.to_string());
+            comparisons.push(Comparison::between(&control, &treated)?);
         }
+        Comparison::adjust(&mut comparisons);
+        report.extend(comparisons.iter().map(ToString::to_string));
         Ok(report.join("\n"))
     }
 
     fn compare(control: &str, treated: &str) -> Result<String, Error> {
         let (control, treated) = (Path::new(control), Path::new(treated));
-        Ok(Comparison::between(&Manifest::load(control)?, &Manifest::load(treated)?)?.to_string())
+        let comparison = Comparison::between(&Manifest::load(control)?, &Manifest::load(treated)?)?;
+        let mut comparisons = [comparison];
+        Comparison::adjust(&mut comparisons);
+        Ok(comparisons[0].to_string())
     }
 
     fn replay(directory: &str) -> Result<String, Error> {

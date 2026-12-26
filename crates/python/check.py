@@ -292,8 +292,12 @@ def experiments() -> None:
 
     worlds = results.worlds("gini", tick=40)
     gaps = (worlds["reform"] - worlds["control"]).tolist()
-    row = results.summary(["gini"]).loc[("gini", "reform")]
+    table = results.summary(["gini", "population"])
+    row = table.loc[("gini", "reform")]
     assert math.isclose(row["difference"], statistics.mean(gaps))
+    # Holm multiplies the smallest of the four p-values by four.
+    tested = table["p"].dropna()
+    assert math.isclose(table["p_holm"].dropna().min(), min(1.0, 4 * tested.min()))
     # Four worlds leave three degrees of freedom: t = 3.182.
     margin = 3.182 * statistics.stdev(gaps) / 2
     assert math.isclose(row["difference_margin"], margin, rel_tol=1e-3)

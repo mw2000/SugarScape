@@ -27,7 +27,7 @@ mod _native {
     #[pymodule_export]
     use crate::classic::{PyExchange, PySegregation, PySugarscape, gini};
     #[pymodule_export]
-    use crate::economy::{PyEconomy, defaults, estimate, meaningful, sample};
+    use crate::economy::{PyEconomy, defaults, estimate, holm, meaningful, sample};
 
     /// Write closed spans and events to stderr as JSON lines, filtered by `RUST_LOG`.
     #[pyfunction]

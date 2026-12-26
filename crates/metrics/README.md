@@ -45,8 +45,11 @@ firms, no debt without a bank, no spice without spice. Python shows only those u
 others. Files keep every column, at zero, so that all files share one layout.
 
 `Paired` estimates a mean difference over matched runs with a 95% Student t
-interval. It assumes independent pairs and does not correct for looking at
-several outcomes.
+interval and the two-sided p-value of a zero difference, from the regularized
+incomplete beta function. It assumes independent pairs. `Paired::holm` adjusts
+the p-values of one family of tests by Holm's step-down method (1979), so the
+chance of any false rejection among them stays at most the chosen level; the
+intervals are not adjusted.
 
 ## Sensitivity analysis
 

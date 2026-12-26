@@ -31,6 +31,8 @@ struct Line {
     control: f64,
     treated: f64,
     difference: Paired,
+    /// Holm's adjustment of the p-value over every test reported together.
+    adjusted: f64,
 }
 
 /// Final-tick outcomes of two arms, matched by seed.
@@ -39,9 +41,24 @@ pub(crate) struct Comparison {
     seeds: usize,
     extinct: [usize; 2],
     lines: Vec<Line>,
+    /// Tests in the family that `adjusted` accounts for.
+    family: usize,
 }
 
 impl Comparison {
+    /// Adjust every p-value for all the tests of these comparisons, which a reader sees at once.
+    pub(crate) fn adjust(comparisons: &mut [Self]) {
+        let lines = || comparisons.iter().flat_map(|comparison| &comparison.lines);
+        let p: Vec<f64> = lines().map(|line| line.difference.p).collect();
+        let mut adjusted = Paired::holm(&p).into_iter();
+        for comparison in comparisons.iter_mut() {
+            comparison.family = p.len();
+            for line in &mut comparison.lines {
+                line.adjusted = adjusted.next().expect("one adjusted value per test");
+            }
+        }
+    }
+
     pub(crate) fn between(control: &Manifest, treated: &Manifest) -> Result<Self, Error> {
         if control.ticks != treated.ticks {
             return Err("the arms ran for different numbers of ticks".into());
@@ -68,13 +85,15 @@ impl Comparison {
                     control: mean(values.iter().map(|(a, _)| a).sum()),
                     treated: mean(values.iter().map(|(_, b)| b).sum()),
                     difference,
+                    adjusted: difference.p,
                 });
             }
         }
         let extinct = [control, treated]
             .map(|arm| arm.runs.iter().filter(|run| run.last.population == 0).count());
         let title = format!("{} against {}", treated.arm, control.arm);
-        Ok(Self { title, seeds: pairs.len(), extinct, lines })
+        let family = lines.len();
+        Ok(Self { title, seeds: pairs.len(), extinct, lines, family })
     }
 }
 
@@ -88,17 +107,21 @@ impl fmt::Display for Comparison {
         )?;
         writeln!(
             f,
-            "  {:<14}{:>12}{:>12}{:>13}{:>12}{:>7}",
-            "outcome", "control", "treated", "difference", "95% margin", "pairs"
+            "  {:<14}{:>12}{:>12}{:>13}{:>12}{:>7}{:>9}{:>9}",
+            "outcome", "control", "treated", "difference", "95% margin", "pairs", "p", "holm"
         )?;
         for line in &self.lines {
-            let Paired { pairs, mean, margin } = line.difference;
+            let Paired { pairs, mean, margin, p } = line.difference;
             writeln!(
                 f,
-                "  {:<14}{:>12.4}{:>12.4}{mean:>+13.4}{margin:>12.4}{pairs:>7}",
-                line.outcome, line.control, line.treated
+                "  {:<14}{:>12.4}{:>12.4}{mean:>+13.4}{margin:>12.4}{pairs:>7}{p:>9.4}{:>9.4}",
+                line.outcome, line.control, line.treated, line.adjusted
             )?;
         }
-        Ok(())
+        writeln!(
+            f,
+            "  p tests a zero difference over seeds; holm adjusts it for all {} tests shown",
+            self.family
+        )
     }
 }

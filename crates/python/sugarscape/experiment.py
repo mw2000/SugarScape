@@ -67,8 +67,10 @@ class Results:
 
         `margin` is half the width of a 95% Student t interval over `worlds`, those that have the
         statistic. `difference` compares seed by seed, over `pairs` in which both worlds have it, so
-        it describes joint survivors where worlds die out. The intervals are not corrected for
-        looking at several metrics or arms.
+        it describes joint survivors where worlds die out. `p` tests a zero difference, and
+        `p_holm` adjusts it by Holm's method for every difference in the table, so that the chance
+        of any false finding among them stays below the level it is compared to. The intervals are
+        not adjusted.
         """
         rows = []
         for metric in metrics or [
@@ -81,12 +83,17 @@ class Results:
                 row = {"metric": metric, "arm": arm, "worlds": int((~np.isnan(own)).sum())}
                 row["mean"], row["margin"] = _estimate(own)
                 if arm != self.arms[0]:
-                    row["difference"], row["difference_margin"] = _estimate(own - control)
-                    row["pairs"] = int((~np.isnan(own - control)).sum())
+                    differences = own - control
+                    row["difference"], row["difference_margin"] = _estimate(differences)
+                    row["p"] = _test(differences)
+                    row["pairs"] = int((~np.isnan(differences)).sum())
                 rows.append(row)
         table = pd.DataFrame(rows).set_index(["metric", "arm"])
         if "pairs" in table:
             table["pairs"] = table["pairs"].astype("Int64")
+            tested = table["p"].notna()
+            table["p_holm"] = np.nan
+            table.loc[tested, "p_holm"] = _native.holm(table.loc[tested, "p"].to_numpy(np.float64))
         return table
 
     def plot(self, metric: str, *, difference: bool = False, ax: Axes | None = None) -> Axes:
@@ -230,4 +237,12 @@ def _estimate(values: NDArray[np.float64]) -> tuple[float, float]:
     """Mean and margin over independent worlds that have a value. One world has no margin."""
     numbers = values[~np.isnan(values)]
     found = _native.estimate(numbers)
-    return found or (float(numbers[0]) if len(numbers) else np.nan, np.nan)
+    if found is None:
+        return float(numbers[0]) if len(numbers) else np.nan, np.nan
+    return found[0], found[1]
+
+
+def _test(values: NDArray[np.float64]) -> float:
+    """Two-sided p-value of a zero mean over worlds that have a value; none for fewer than two."""
+    found = _native.estimate(values[~np.isnan(values)])
+    return np.nan if found is None else found[2]

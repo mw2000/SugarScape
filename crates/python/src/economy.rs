@@ -309,12 +309,12 @@ pub(crate) fn meaningful(design: &str) -> PyResult<Vec<&'static str>> {
     Ok(Metrics::names().into_iter().filter(any).collect())
 }
 
-/// Mean, half the width of its 95% Student t interval, for independent values. Nothing for fewer
-/// than two.
+/// Mean, half the width of its 95% Student t interval, and the two-sided p-value of a zero mean,
+/// for independent values. Nothing for fewer than two.
 #[pyfunction]
-pub(crate) fn estimate(values: &Bound<'_, PyArray1<f64>>) -> Option<(f64, f64)> {
+pub(crate) fn estimate(values: &Bound<'_, PyArray1<f64>>) -> Option<(f64, f64, f64)> {
     let values = values.readonly().as_array().to_vec();
-    Paired::estimate(&values).map(|estimate| (estimate.mean, estimate.margin))
+    Paired::estimate(&values).map(|estimate| (estimate.mean, estimate.margin, estimate.p))
 }
 
 /// The settings a world has when none are given, as JSON.
@@ -328,4 +328,10 @@ pub(crate) fn defaults() -> PyResult<String> {
         "credit": Credit::default(),
     });
     serde_json::to_string(&parts).map_err(|error| PyValueError::new_err(error.to_string()))
+}
+
+/// Holm's adjustment of p-values from one family of tests, in their order.
+#[pyfunction]
+pub(crate) fn holm(p: &Bound<'_, PyArray1<f64>>) -> Vec<f64> {
+    Paired::holm(&p.readonly().as_array().to_vec())
 }

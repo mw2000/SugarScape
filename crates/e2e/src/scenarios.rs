@@ -533,6 +533,18 @@ impl Scenarios {
         let paired = Paired::estimate(&many).expect("many pairs");
         let error = (50.0 * 51.0 / 101.0 / 100.0 / 101.0_f64).sqrt();
         assert!((paired.margin / error - 1.98397).abs() < 1e-4);
+        // Two-sided p-values of Student's t test, as SciPy's ttest_1samp gives them.
+        for (differences, p) in [
+            (&[1.0, 2.0, 3.0][..], 0.074_179_900_227),
+            (&[0.5, -1.0, 2.0, 3.5, 1.0], 0.185_622_454_190),
+        ] {
+            let found = Paired::estimate(differences).expect("pairs").p;
+            assert!((found - p).abs() < 1e-9, "p = {found}, not {p}");
+        }
+        assert_eq!(Paired::estimate(&[2.0, 2.0]).map(|paired| paired.p), Some(0.0));
+        // Holm multiplies the smallest of three by three, the next by two, and keeps the order.
+        let adjusted = Paired::holm(&[0.01, 0.04, 0.03]);
+        assert!(adjusted.iter().zip([0.03, 0.06, 0.06]).all(|(a, b)| (a - b).abs() < 1e-12));
     }
 
     fn indicators_match_hand_calculations() {
