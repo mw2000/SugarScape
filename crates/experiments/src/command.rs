@@ -2,6 +2,7 @@ use std::io::Write as _;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
 use serde_json::json;
 use sugarscape_engine::{Flows, Simulation};
@@ -15,7 +16,7 @@ use crate::record::Record;
 use crate::study::Study;
 use crate::suite::Suite;
 use crate::telemetry::Telemetry;
-use crate::{Error, Experiment, Manifest};
+use crate::{Calibration, Error, Experiment, Manifest};
 
 const USAGE: &str = "usage:
   sugarscape run EXPERIMENT.toml [--out DIR] [--jobs N]     run its [[arms]]
@@ -27,6 +28,7 @@ const USAGE: &str = "usage:
   sugarscape reproduce STUDY_DIR [--jobs N]                 validate, run again, and require
                                                             the same files
   sugarscape classic MODEL.toml [--jobs N]                  run a published model
+  sugarscape calibrate CALIBRATION.toml [--jobs N]          estimate settings from moments
   sugarscape inspect FILE.snapshot                          describe a saved state
   sugarscape benchmark --agents N [--ticks N] [--threads N] [--phases]
                      [--workload fixed|starving|renewing|full|saving | --full]
@@ -56,6 +58,8 @@ impl Runner {
             ["reproduce", directory, "--jobs", jobs] => Self::reproduce(directory, Some(jobs)),
             ["classic", file] => Self::classic(file, None),
             ["classic", file, "--jobs", jobs] => Self::classic(file, Some(jobs)),
+            ["calibrate", file] => Self::calibrate(file, None),
+            ["calibrate", file, "--jobs", jobs] => Self::calibrate(file, Some(jobs)),
             ["inspect", file] => Self::inspect(file),
             ["benchmark", options @ ..] => Self::benchmark(options),
             ["fork", options @ ..] => Self::fork(options),
@@ -150,6 +154,17 @@ impl Runner {
         let workers = jobs.map_or(Ok(available), str::parse)?;
         Telemetry::log();
         study.report(workers)
+    }
+
+    fn calibrate(file: &str, jobs: Option<&str>) -> Result<String, Error> {
+        let source = std::fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?;
+        let directory = Path::new(file).parent().unwrap_or(Path::new("."));
+        let calibration =
+            Calibration::parse(&source, directory).map_err(|error| format!("{file}: {error}"))?;
+        let available = std::thread::available_parallelism()?.get();
+        let workers = jobs.map_or(Ok(available), str::parse)?;
+        Telemetry::log();
+        Ok(calibration.estimate(workers, &AtomicBool::new(false))?.to_string())
     }
 
     fn inspect(file: &str) -> Result<String, Error> {

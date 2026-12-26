@@ -73,8 +73,64 @@ name = "shocked"
 shocks = [{ tick = 12, amount = 4 }, { tick = 13, amount = 2 }]
 "#;
 
+/// A small world whose truth is known. Cash does nothing without a market, so no moment can tell it.
+const CALIBRATION: &str = r#"
+version = 1
+name = "tiny"
+ticks = 200
+settle = 100
+every = 2
+seed = 1
+replications = 12
+design = 8
+starts = 2
+
+[world]
+width = 25
+height = 25
+agents = 100
+mixed_ages = true
+inheritance = true
+lifespan = [30, 60]
+fertility = [10, 30]
+cash = 10
+
+[truth]
+seed = 100
+replications = 16
+values = { "lifespan.0" = 30, "fertility.1" = 30, "cash" = 50 }
+
+[[parameters]]
+setting = "lifespan.0"
+low = 20
+high = 50
+
+[[parameters]]
+setting = "fertility.1"
+low = 15
+high = 45
+
+[[parameters]]
+setting = "cash"
+low = 1
+high = 100
+
+[[moments]]
+metric = "death_rate"
+
+[[moments]]
+metric = "top_tenth_share"
+
+[[moments]]
+metric = "bottom_half_share"
+
+[[moments]]
+metric = "population"
+held_out = true
+"#;
+
 impl Scenarios {
-    const ALL: [(&str, fn()); 14] = [
+    const ALL: [(&str, fn()); 15] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
@@ -89,6 +145,7 @@ impl Scenarios {
         ("classics", Self::published_models_agree_with_theory),
         ("sugarscape", Self::sugarscape_reproduces_the_book),
         ("tracing", Self::traces_and_benchmarks_are_structured),
+        ("calibration", Self::calibration_recovers_its_own_truth),
     ];
 
     /// Run the scenarios whose name contains the filter.
@@ -987,6 +1044,87 @@ interventions = [
             let refused = program.run(&["classic", "model.toml"]);
             assert_eq!(refused.code, Some(1), "{settings}");
             assert!(refused.stderr.contains(reason), "{settings}: {}", refused.stderr);
+        }
+    }
+
+    fn calibration_recovers_its_own_truth() {
+        let program = Program::new("calibration");
+        let write = |name: &str, text: &str| {
+            fs::write(program.directory.join(name), text).expect("a writable file");
+        };
+        write("tiny.toml", CALIBRATION);
+        let one = program.succeed(&["calibrate", "tiny.toml", "--jobs", "1"]).stdout;
+        let many = program.succeed(&["calibrate", "tiny.toml", "--jobs", "4"]).stdout;
+        assert_eq!(one, many, "workers changed a calibration");
+        let row = |name: &str| -> Vec<String> {
+            let line = one.lines().find(|line| line.split_whitespace().next() == Some(name));
+            let line = line.unwrap_or_else(|| panic!("no row for {name}: {one}"));
+            line.split_whitespace().map(str::to_owned).collect()
+        };
+        // Settings that move the moments are found within two standard errors of the truth.
+        for setting in ["lifespan.0", "fertility.1"] {
+            let cells = row(setting);
+            let [truth, estimate, error] = [3, 4, 5].map(|i| cells[i].trim_end_matches('*'));
+            let [truth, estimate, error] = [truth, estimate, error]
+                .map(|cell| cell.parse::<f64>().unwrap_or_else(|_| panic!("{setting}: {cells:?}")));
+            assert_eq!(cells[6], "yes", "{setting} is identified: {one}");
+            assert!((estimate - truth).abs() <= 2.0 * error, "{setting} missed: {one}");
+        }
+        // A setting that does nothing is never called identified.
+        assert_eq!(row("cash")[6..].join(" "), "no: no target moves measurably when it changes");
+        for metric in ["death_rate", "top_tenth_share", "bottom_half_share", "population"] {
+            assert_eq!(row(metric).last().map(String::as_str), Some("yes"), "{metric}: {one}");
+        }
+
+        // Data from a file. A world cannot come close to a crowded country, and says so.
+        let public = CALIBRATION.replace("[truth]", "[ignored]").replace(
+            "[ignored]\nseed = 100\nreplications = 16\nvalues = { \"lifespan.0\" = 30, \
+             \"fertility.1\" = 30, \"cash\" = 50 }",
+            "",
+        );
+        let public = public
+            .replace("name = \"tiny\"", "name = \"public\"\ndata = \"moments.toml\"")
+            .replace("metric = \"death_rate\"", "metric = \"death_rate\"\ndata = \"deaths\"")
+            .replace("metric = \"top_tenth_share\"", "metric = \"top_tenth_share\"\ndata = \"top\"")
+            .replace(
+                "metric = \"bottom_half_share\"",
+                "metric = \"bottom_half_share\"\ndata = \"bottom\"",
+            )
+            .replace("metric = \"population\"", "metric = \"population\"\ndata = \"crowd\"");
+        write("public.toml", &public);
+        let data = "[deaths]\nvalue = 0.03\n[top]\nvalue = 0.3\n[bottom]\nvalue = 0.3\n\
+                    [crowd]\nvalue = 100000.0\nsource = \"a census\"\nyear = 2024\n";
+        write("moments.toml", data);
+        let fitted = program.succeed(&["calibrate", "public.toml"]).stdout;
+        let crowd = fitted.lines().find(|line| line.starts_with("population"));
+        let crowd: Vec<_> = crowd.expect("a held-out row").split_whitespace().collect();
+        assert_eq!((crowd[1], crowd[2], crowd[3], crowd[6]), ("held", "out", "100000.00000", "no"));
+        assert!(fitted.contains("truth") && !fitted.contains("objective at the truth"), "{fitted}");
+        // A held-out moment takes no part in the search.
+        let held = "\n[[moments]]\nmetric = \"population\"\ndata = \"crowd\"\nheld_out = true\n";
+        write("without.toml", &public.replace(held, ""));
+        let without = program.succeed(&["calibrate", "without.toml"]).stdout;
+        let search = |report: &str| report.lines().take(7).collect::<Vec<_>>().join("\n");
+        assert_eq!(search(&without), search(&fitted), "a held-out moment moved the search");
+
+        // Refusals name the problem.
+        let refusals = [
+            (CALIBRATION.replace("seed = 100", "seed = 5"), "overlap"),
+            (CALIBRATION.replace("fertility = [10, 30]", ""), "fertility.1: give fertility"),
+            (
+                CALIBRATION.replace("\"population\"", "\"sugar_price\""),
+                "sugar_price has no meaning",
+            ),
+            (CALIBRATION.replace("\"death_rate\"", "\"elderly_share\""), "never varies"),
+            (CALIBRATION.replace("\"cash\" = 50", "\"cash\" = 500"), "outside its range"),
+            (CALIBRATION.replace("setting = \"cash\"", "setting = \"cahs\""), "unknown field"),
+            (public.replace("data = \"crowd\"", "data = \"census\""), "the data have no census"),
+        ];
+        for (text, reason) in refusals {
+            write("broken.toml", &text);
+            let refused = program.run(&["calibrate", "broken.toml"]);
+            assert_eq!(refused.code, Some(1), "{reason}: {}", refused.stdout);
+            assert!(refused.stderr.contains(reason), "{reason}: {}", refused.stderr);
         }
     }
 

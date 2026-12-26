@@ -36,6 +36,7 @@ from sugarscape import (
     Sugarscape,
     Trade,
     Worlds,
+    calibrate,
     defaults,
     experiment,
     gini,
@@ -709,6 +710,82 @@ def refusals() -> None:
     assert worlds.fingerprint(0) == twin.fingerprint(0)
 
 
+def calibration(program: str) -> None:
+    """Find what the command line finds, and keep held-out moments out of the search."""
+    design = """version = 1
+name = "small"
+data = "moments.toml"
+ticks = 120
+settle = 60
+every = 3
+seed = 1
+replications = 4
+design = 4
+starts = 1
+[world]
+width = 20
+height = 20
+agents = 60
+mixed_ages = true
+lifespan = [30, 60]
+fertility = [10, 30]
+vision = [1, 6]
+[[parameters]]
+setting = "lifespan.0"
+low = 20
+high = 40
+[[parameters]]
+setting = "vision.1"
+low = 1
+high = 6
+[[moments]]
+metric = "death_rate"
+data = "deaths"
+[[moments]]
+metric = "gini"
+data = "gini"
+[[moments]]
+metric = "birth_rate"
+data = "births"
+held_out = true
+"""
+    with tempfile.TemporaryDirectory() as directory:
+        file = Path(directory, "small.toml")
+        file.write_text(design)
+        data = "[deaths]\nvalue = 0.02\n[gini]\nvalue = 0.4\n[births]\nvalue = 0.5\nyear = 2024\n"
+        Path(directory, "moments.toml").write_text(data)
+        printed = subprocess.run(
+            [program, "calibrate", file, "--jobs", "2"], check=True, capture_output=True, text=True
+        ).stdout
+        found = calibrate(file, workers=3)
+        for setting, row in found.parameters.iterrows():
+            line = next(line for line in printed.splitlines() if line.startswith(f"{setting} "))
+            assert line.split()[4].rstrip("*") == str(row["estimate"]), (line, row)
+            assert row["edge"] == line.split()[4].endswith("*")
+        assert f"objective {found.objective:.4f}" in printed
+        assert list(found.moments.index) == ["death_rate", "gini", "birth_rate"]
+        assert found.moments["held_out"].tolist() == [False, False, True]
+        assert found.moments.loc["birth_rate", "data"] == 0.5
+        assert not found.moments.loc["birth_rate", "inside"]
+        assert set(found.effects.index.get_level_values("metric")) == {"death_rate", "gini"}
+        assert list(found.evaluations.columns) == [
+            "lifespan.0",
+            "vision.1",
+            "objective",
+            "survivors",
+            "note",
+        ]
+        assert found.truth_objective is None and found.data_worlds == 1 and found.worlds == 4
+        # Changing what a held-out moment says changes nothing that was searched.
+        Path(directory, "moments.toml").write_text(data.replace("0.5", "0.001"))
+        again = calibrate(file)
+        pd.testing.assert_frame_equal(again.parameters, found.parameters)
+        pd.testing.assert_frame_equal(again.evaluations, found.evaluations)
+        refuses(calibrate, Path(directory, "missing.toml"))
+        file.write_text(design.replace('data = "gini"', 'data = "wealth"'))
+        refuses(calibrate, file)
+
+
 def main() -> None:
     """Run every check. The argument is the path of the `sugarscape` program."""
     [program] = sys.argv[1:]
@@ -726,7 +803,7 @@ def main() -> None:
     for check in (*checks, refusals):
         check()
         print("ok  ", check.__name__)
-    for check in (command_line, classic_table, sugarscape_table):
+    for check in (command_line, classic_table, sugarscape_table, calibration):
         check(program)
         print("ok  ", check.__name__)
 

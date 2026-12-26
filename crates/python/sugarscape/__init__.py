@@ -6,6 +6,7 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 from sugarscape._native import INDICATORS, METRICS, MODEL_VERSION, OBJECTIVES, trace
+from sugarscape.calibration import Calibration, calibrate
 from sugarscape.classics import Exchange, Segregation, Sugarscape, gini
 from sugarscape.economy import Economy
 from sugarscape.experiment import Results, experiment
@@ -45,6 +46,7 @@ __all__ = [
     "OBJECTIVES",
     "Actions",
     "Automation",
+    "Calibration",
     "Credit",
     "Design",
     "DestroyCapital",
@@ -72,6 +74,7 @@ __all__ = [
     "Vote",
     "World",
     "Worlds",
+    "calibrate",
     "defaults",
     "experiment",
     "gini",

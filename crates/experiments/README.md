@@ -20,5 +20,17 @@ passes. `sugarscape reproduce` runs the study again and compares every file.
 
 `Experiment::sample` runs the same arms in memory and returns the observations, for Python.
 
+`Calibration` estimates whole-number settings by the simulated method of moments, from a file
+described in [`calibration/`](../../calibration/README.md). A world's moment is the mean of a metric
+over its ticks after `settle`, and the data are either a moments file or a known truth run on seeds of
+its own. Every candidate runs on the same seeds. A `Latin` hypercube starts a compass search from its
+best points, which polls single settings and then pairs, and halves its steps until steps of one improve
+nothing. The objective weighs each target by one over its variance between worlds, averaged over the
+design. At the estimate, slopes come from paired worlds a tenth of the range to either side, and the
+standard errors from the sandwich `A⁻¹BA⁻¹ (1/D + 1/R)` with `A = G'WG` and `B = G'WΩWG`, where `Ω` is
+the covariance of the targets between `R` worlds and `D` worlds stand behind the data. A setting that
+moves no target measurably is held at its estimate and called unidentified, as is one whose 95% interval
+is wider than its range.
+
 `Threads` lends threads to a single world. Studies do not use it, because whole
 seeds on separate threads scale better; `sugarscape benchmark --threads` does.

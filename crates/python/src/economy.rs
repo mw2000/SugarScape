@@ -1,4 +1,5 @@
 use std::num::NonZeroUsize;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -9,7 +10,7 @@ use pyo3::types::{PyBytes, PyDict};
 use sugarscape_engine::{
     Agent, Alone, Config, Credit, Firm, Government, Industry, Intervention, Market, Simulation,
 };
-use sugarscape_experiments::{Experiment, Threads};
+use sugarscape_experiments::{Calibration, Experiment, Threads};
 use sugarscape_metrics::{Metrics, Paired, Values};
 
 use crate::batch::refuse;
@@ -341,18 +342,7 @@ pub(crate) fn sample<'py>(
     // Refuse a wrong name before the work, not after it.
     columns(py, &names, &[])?;
     let experiment = Experiment::parse_json(design).map_err(refuse)?;
-    let stop = AtomicBool::new(false);
-    let result = std::thread::scope(|scope| {
-        let run = scope.spawn(|| experiment.sample(workers, every, &stop));
-        let mut interrupt = Ok(());
-        while !run.is_finished() && interrupt.is_ok() {
-            py.detach(|| std::thread::sleep(Duration::from_millis(20)));
-            interrupt = py.check_signals();
-        }
-        stop.store(interrupt.is_err(), Ordering::Relaxed);
-        let result = py.detach(|| run.join().expect("the engine does not panic"));
-        interrupt.and(result.map_err(refuse))
-    })?;
+    let result = interruptible(py, |stop| experiment.sample(workers, every, stop))?;
     let (mut arms, mut seeds, mut rows) = (Vec::new(), Vec::new(), Vec::new());
     for index in 0..experiment.arms.len() {
         for (seed, worlds) in (experiment.seed..).zip(&result) {
@@ -368,6 +358,37 @@ pub(crate) fn sample<'py>(
     table.set_item("seed", seeds.into_pyarray(py))?;
     table.update(columns(py, &names, &rows)?.as_mapping())?;
     Ok((experiment.arms.into_iter().map(|arm| arm.name).collect(), table))
+}
+
+/// Do some work on another thread, and stop it when Python is interrupted.
+fn interruptible<T: Send>(
+    py: Python<'_>,
+    work: impl FnOnce(&AtomicBool) -> Result<T, sugarscape_experiments::Error> + Send,
+) -> PyResult<T> {
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let run = scope.spawn(|| work(&stop));
+        let mut interrupt = Ok(());
+        while !run.is_finished() && interrupt.is_ok() {
+            py.detach(|| std::thread::sleep(Duration::from_millis(20)));
+            interrupt = py.check_signals();
+        }
+        stop.store(interrupt.is_err(), Ordering::Relaxed);
+        let result = py.detach(|| run.join().expect("the engine does not panic"));
+        interrupt.and(result.map_err(refuse))
+    })
+}
+
+/// Run a calibration file, and give what it found as JSON.
+#[pyfunction]
+pub(crate) fn calibrate(py: Python<'_>, path: &str, workers: usize) -> PyResult<String> {
+    let file = Path::new(path);
+    let text = std::fs::read_to_string(file).map_err(|error| refuse(format!("{path}: {error}")))?;
+    let directory = file.parent().unwrap_or(Path::new("."));
+    let calibration =
+        Calibration::parse(&text, directory).map_err(|error| refuse(format!("{path}: {error}")))?;
+    let estimate = interruptible(py, |stop| calibration.estimate(workers, stop))?;
+    serde_json::to_string(&estimate).map_err(refuse)
 }
 
 /// Names of the metrics that any arm of an experiment, given as JSON, gives a meaning.

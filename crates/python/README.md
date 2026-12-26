@@ -102,6 +102,20 @@ crate][metrics] reports how often their intervals cover over thousands of tests.
 [metrics]: https://github.com/mw2000/sugarscape/blob/main/crates/metrics/README.md
 [notebooks]: https://github.com/mw2000/sugarscape/tree/main/notebooks
 
+## Calibration
+
+```python
+found = ss.calibrate("calibration/recovery.toml")  # as `sugarscape calibrate`
+found.parameters  # estimates, standard errors, and which settings the moments cannot identify
+found.moments  # targets and held-out moments against the data, with 95% intervals over worlds
+```
+
+A file names settings to estimate and moments to match, from a moments file or a known truth. The
+[calibration notes][calibration] describe the method, the file, and what it found for the United States.
+Matching some moments does not show that a model describes a real economy.
+
+[calibration]: https://github.com/mw2000/sugarscape/blob/main/calibration/README.md
+
 ## Published models
 
 `Exchange`, `Segregation`, and `Sugarscape`, the last by the rules of Epstein and Axtell's book, are models with

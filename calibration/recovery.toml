@@ -1,0 +1,62 @@
+# Can the calibration find the settings that made its data? The data are means over 32 worlds of a
+# known truth, on seeds that the search never uses.
+version = 1
+name = "recovery"
+ticks = 500
+settle = 250
+every = 5
+seed = 1
+replications = 16
+design = 16
+
+[world]
+mixed_ages = true
+inheritance = true
+lifespan = [60, 100]
+fertility = [12, 50]
+vision = [1, 6]
+
+[truth]
+seed = 1001
+replications = 32
+values = { "lifespan.0" = 70, "lifespan.1" = 120, "fertility.1" = 45, "vision.1" = 6 }
+
+[[parameters]]
+setting = "lifespan.0"
+low = 50
+high = 100
+
+[[parameters]]
+setting = "lifespan.1"
+low = 101
+high = 160
+
+[[parameters]]
+setting = "fertility.1"
+low = 25
+high = 60
+
+[[parameters]]
+setting = "vision.1"
+low = 1
+high = 10
+
+[[moments]]
+metric = "death_rate"
+
+[[moments]]
+metric = "birth_rate"
+
+[[moments]]
+metric = "top_tenth_share"
+
+[[moments]]
+metric = "bottom_half_share"
+
+[[moments]]
+metric = "top_hundredth_share"
+held_out = true
+
+[[moments]]
+metric = "elderly_share"
+held_out = true

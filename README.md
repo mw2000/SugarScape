@@ -48,6 +48,7 @@ target/release/sugarscape replay results/inequality/both
 target/release/sugarscape validate results/inequality
 target/release/sugarscape reproduce results/inequality
 target/release/sugarscape classic models/yard-sale.toml
+target/release/sugarscape calibrate calibration/recovery.toml
 target/release/sugarscape inspect results/inequality/both/1.snapshot
 target/release/sugarscape benchmark --agents 100000
 ```
@@ -67,7 +68,8 @@ shocks and in the settings a running world can change, which a study refuses to
 mix up with the others and names. In an arm, `"government.transfer" = 0` changes one setting and
 `government = { transfer = 0 }` replaces them all. The files in
 [`experiments/`](experiments) are examples, and
-[their notes](experiments/README.md) hold the results.
+[their notes](experiments/README.md) hold the results. `calibrate` estimates settings from moments,
+against [public data](data/README.md) or a known truth, as [`calibration/`](calibration/README.md) describes.
 
 Besides those tables a file sets `version = 1`, a `name`, `ticks` up to 100,000, the first `seed`, and
 `replications` up to 10,000 consecutive seeds, and may set `branch` and `checkpoint`, the ticks between

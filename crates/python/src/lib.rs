@@ -29,7 +29,7 @@ mod _native {
     #[pymodule_export]
     use crate::classic::{PyExchange, PySegregation, PySugarscape, gini};
     #[pymodule_export]
-    use crate::economy::{PyEconomy, defaults, estimate, holm, meaningful, sample};
+    use crate::economy::{PyEconomy, calibrate, defaults, estimate, holm, meaningful, sample};
     #[pymodule_export]
     use crate::sensitivity::{indices, latin, morris, screen, sobol};
 

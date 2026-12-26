@@ -1,10 +1,12 @@
+use std::path::Path;
+
 use serde_json::json;
 use sugarscape_classics::{Colony, Sugarscape};
 use sugarscape_dst::{Case, Random};
 use sugarscape_engine::{
     Action, Alone, Config, Franchise, Government, Origin, Simulation, Ties, Vote,
 };
-use sugarscape_experiments::Experiment;
+use sugarscape_experiments::{Calibration, Experiment};
 
 /// Inputs that arrive from outside the program.
 #[derive(Debug)]
@@ -48,6 +50,10 @@ impl Targets {
     const HEADER_BYTES: usize = 344;
     /// Size of a firm in a snapshot.
     const FIRM_BYTES: usize = 48;
+    const CALIBRATIONS: [&str; 2] = [
+        include_str!("../../../calibration/recovery.toml"),
+        include_str!("../../../calibration/united-states.toml"),
+    ];
     const CORPUS: [&str; 14] = [
         include_str!("../../../experiments/inequality.toml"),
         include_str!("../../../experiments/geography.toml"),
@@ -69,6 +75,7 @@ impl Targets {
     pub fn run(case: &mut Case, random: &mut Random) {
         Self::snapshot(case, random);
         Self::experiment(case, random);
+        Self::calibration(case, random);
         Self::config(case, random);
         Self::colony(case, random);
     }
@@ -390,8 +397,8 @@ impl Targets {
         }
     }
 
-    fn experiment(case: &mut Case, random: &mut Random) {
-        let mut text = Self::CORPUS[random.below(14) as usize].as_bytes().to_vec();
+    /// Splice, corrupt, and cut some text. False if nothing is left.
+    fn mutate(text: &mut Vec<u8>, random: &mut Random) -> bool {
         for _ in 0..random.within(1, 4) {
             let length = u32::try_from(text.len()).expect("small files");
             let (a, b) = (random.below(length) as usize, random.below(length) as usize);
@@ -410,8 +417,28 @@ impl Targets {
                 }
             }
             if text.is_empty() {
-                return;
+                return false;
             }
+        }
+        true
+    }
+
+    /// Calibration files read a data file next to them, and must refuse what they cannot run.
+    fn calibration(case: &mut Case, random: &mut Random) {
+        let mut text = Self::CALIBRATIONS[random.below(2) as usize].as_bytes().to_vec();
+        if !Self::mutate(&mut text, random) {
+            return;
+        }
+        let text = String::from_utf8_lossy(&text);
+        case.input = json!({ "target": "calibration", "text": text });
+        let directory = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../calibration"));
+        let _ = Calibration::parse(&text, directory);
+    }
+
+    fn experiment(case: &mut Case, random: &mut Random) {
+        let mut text = Self::CORPUS[random.below(14) as usize].as_bytes().to_vec();
+        if !Self::mutate(&mut text, random) {
+            return;
         }
         let text = String::from_utf8_lossy(&text);
         case.input = json!({ "target": "experiment", "text": text });

@@ -2,6 +2,9 @@
 
 mod benchmark;
 
+mod calibration;
+pub use calibration::{Calibration, Effect, Estimate, Estimated, Evaluation, Fitted};
+
 mod classic;
 
 mod command;

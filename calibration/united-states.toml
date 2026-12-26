@@ -1,0 +1,64 @@
+# Settings of births, deaths and sight that bring a world closest to the United States in 2024, on
+# four moments, and how it then does on two it never saw. data/README.md describes the data.
+version = 1
+name = "united-states"
+data = "../data/moments.toml"
+ticks = 500
+settle = 250
+every = 5
+seed = 1
+replications = 16
+design = 16
+
+[world]
+mixed_ages = true
+inheritance = true
+lifespan = [60, 100]
+fertility = [12, 50]
+vision = [1, 6]
+
+[[parameters]]
+setting = "lifespan.0"
+low = 50
+high = 100
+
+[[parameters]]
+setting = "lifespan.1"
+low = 101
+high = 160
+
+[[parameters]]
+setting = "fertility.1"
+low = 25
+high = 60
+
+[[parameters]]
+setting = "vision.1"
+low = 1
+high = 10
+
+[[moments]]
+metric = "death_rate"
+data = "us_death_rate"
+
+[[moments]]
+metric = "birth_rate"
+data = "us_birth_rate"
+
+[[moments]]
+metric = "top_tenth_share"
+data = "us_top_tenth_wealth_share"
+
+[[moments]]
+metric = "bottom_half_share"
+data = "us_bottom_half_wealth_share"
+
+[[moments]]
+metric = "top_hundredth_share"
+data = "us_top_hundredth_wealth_share"
+held_out = true
+
+[[moments]]
+metric = "elderly_share"
+data = "us_elderly_share"
+held_out = true
