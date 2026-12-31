@@ -6,7 +6,10 @@ work for firms, pay taxes, have children, and leave them what they own. Any run 
 branched from a snapshot, and compared with a counterfactual over many seeds.
 
 It starts from Epstein and Axtell's *Growing Artificial Societies* (1996) and
-replaces an earlier Python model, kept in [`legacy/`](legacy). The aim is a
+replaces an earlier Python model, which this repository forked from Mary C. Boardman's
+[TurtleScape](https://github.com/marycboardman/TurtleScape). That model is no longer in the tree; commit
+[`40e3332`](https://github.com/mw2000/sugarscape/tree/40e3332cf518f065f9fb950741921a2d10ae52ff/legacy)
+is the last that holds it. The aim is a
 laboratory for artificial economies; today it covers goods, families, markets,
 firms, a bank, and taxes.
 

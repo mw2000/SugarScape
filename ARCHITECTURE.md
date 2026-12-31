@@ -4,7 +4,7 @@
 
 ## Why start again?
 
-In `legacy/main.py` the constructor receives one draw per trait for the entire cohort. The simulation loop calls the same instance repeatedly. In `sugarscape.py`, CSV identity is the current list index, births ignore the birth flag and can follow a failed survival check. `Agent()` lives at most ten years, below the minimum parental age of twenty. The children list retains dead objects and only age deaths trigger transfers. `agent.py` creates food from independent draws multiplied by vision and adds UBI without debiting any account. There is no position, rival stock or action interface. These are code-path findings, not estimates of bias.
+The earlier Python model, from Mary C. Boardman's [TurtleScape](https://github.com/marycboardman/TurtleScape), was removed from the tree after commit [`40e3332`](https://github.com/mw2000/sugarscape/tree/40e3332cf518f065f9fb950741921a2d10ae52ff/legacy), which the file names below refer to. In `main.py` the constructor receives one draw per trait for the entire cohort. The simulation loop calls the same instance repeatedly. In `sugarscape.py`, CSV identity is the current list index, births ignore the birth flag and can follow a failed survival check. `Agent()` lives at most ten years, below the minimum parental age of twenty. The children list retains dead objects and only age deaths trigger transfers. `agent.py` creates food from independent draws multiplied by vision and adds UBI without debiting any account. There is no position, rival stock or action interface. These are code-path findings, not estimates of bias.
 
 ## ADR 1: the order of a tick
 
