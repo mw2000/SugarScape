@@ -17,12 +17,14 @@ Build it and serve the `www` directory:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.132   # the version in Cargo.lock
+cargo install wasm-bindgen-cli --version 0.2.131   # the version in Cargo.lock
 cargo build --release -p sugarscape-web --target wasm32-unknown-unknown
 wasm-bindgen --target web --no-typescript --out-dir crates/web/www/pkg \
   target/wasm32-unknown-unknown/release/sugarscape_web.wasm
 python3 -m http.server -d crates/web/www 8000
 ```
+
+Every push to `main` publishes the page on GitHub Pages through `.github/workflows/pages.yml`.
 
 A link can carry the settings after `#`, as the page's own address does, so a link
 opens the same world for whoever follows it.
