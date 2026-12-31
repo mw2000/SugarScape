@@ -11,7 +11,7 @@ from gymnasium.vector import AutoresetMode, VectorEnv
 from gymnasium.vector.utils import batch_space
 
 from sugarscape import _native
-from sugarscape.forager import SEEDS
+from sugarscape.forager import SEEDS, rendering
 from sugarscape.single import Single
 from sugarscape.worlds import Worlds
 
@@ -34,10 +34,12 @@ class PlannerVectorEnv(VectorEnv):
     `objectives` maps names from `OBJECTIVES` to weights. Each step puts a policy into force and
     runs one assessment period. The reward is the weighted score at its end. A world terminates
     when it is extinct and is truncated after `periods`; the step after either founds a new one.
+    With `render_mode="rgb_array"`, `render` paints every world.
     """
 
     metadata: dict[str, Any] = {
-        "render_modes": [],
+        "render_modes": ["rgb_array"],
+        "render_fps": 4,
         "autoreset_mode": AutoresetMode.NEXT_STEP,
     }
 
@@ -52,8 +54,10 @@ class PlannerVectorEnv(VectorEnv):
         inhabitants: Inhabitants | None = None,
         blocks: Sequence[str] = (),
         workers: int = 1,
+        render_mode: str | None = None,
     ) -> None:
         """Prepare the worlds."""
+        self.render_mode = rendering(self.metadata, render_mode)
         self.num_envs = num_envs
         self.periods = periods
         self._inhabitants = inhabitants
@@ -121,6 +125,12 @@ class PlannerVectorEnv(VectorEnv):
         """Return the policy an action stands for."""
         chosen = zip(self.choices.items(), action, strict=True)
         return self._policy | {field: values[index] for (field, values), index in chosen}
+
+    def render(self) -> tuple[NDArray[np.uint8], ...] | None:
+        """Return a `Frame` of every world, if the render mode is "rgb_array"."""
+        if self.render_mode is None:
+            return None
+        return tuple(self.worlds.frame(world) for world in range(self.num_envs))
 
     def _found(self, world: int) -> None:
         self.worlds.reset(int(world), int(self.np_random.integers(SEEDS)))

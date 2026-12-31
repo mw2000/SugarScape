@@ -10,7 +10,7 @@ from gymnasium.utils import seeding
 from pettingzoo import ParallelEnv
 
 from sugarscape import _native
-from sugarscape.forager import SEEDS
+from sugarscape.forager import SEEDS, rendering
 from sugarscape.worlds import Actions, Worlds
 
 if TYPE_CHECKING:
@@ -27,11 +27,13 @@ class SocietyEnv(ParallelEnv):
     knows the unborn. `state()` is the planner's view, for centralized training.
 
     For large populations use `Worlds` directly: the same rows without a dictionary per agent.
+    With `render_mode="rgb_array"`, `render` paints the world.
     """
 
     metadata: dict[str, Any] = {
         "name": "sugarscape_v0",
-        "render_modes": [],
+        "render_modes": ["rgb_array"],
+        "render_fps": 10,
         "is_parallelizable": True,
     }
 
@@ -43,11 +45,12 @@ class SocietyEnv(ParallelEnv):
         thrifts: Sequence[int] = (0,),
         markups: Sequence[int] = (0,),
         moves: bool = True,
+        render_mode: str | None = None,
         **options: Any,
     ) -> None:
         """Prepare the world. `options` are those of `Worlds`."""
         self.ticks = ticks
-        self.render_mode = None
+        self.render_mode = rendering(self.metadata, render_mode)
         self.worlds = Worlds(config, [0], **options)
         self.actions = Actions(self.worlds.paths, tuple(thrifts), tuple(markups), moves)
         count = self.actions.count
@@ -111,6 +114,10 @@ class SocietyEnv(ParallelEnv):
         if is_over:
             self.agents = []
         return observations, gained, terminated, truncated, {agent: {} for agent in everyone}
+
+    def render(self) -> NDArray[np.uint8] | None:
+        """Return the world's `Frame`, if the render mode is "rgb_array"."""
+        return None if self.render_mode is None else self.worlds.frame(0)
 
     def state(self) -> NDArray[np.float32]:
         """Return `INDICATORS` of the whole society."""

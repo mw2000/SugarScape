@@ -1,12 +1,13 @@
 use std::num::NonZeroUsize;
 
-use numpy::{IntoPyArray as _, PyArray1, PyArray2, PyArrayMethods as _};
+use numpy::{IntoPyArray as _, PyArray1, PyArray2, PyArray3, PyArrayMethods as _};
 use pyo3::exceptions::{PyIndexError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use serde::Deserialize;
 use sugarscape_engine::{Action, Config, Government, Simulation};
 use sugarscape_learning::{Batch, Layout, Reward};
+use sugarscape_view::Frame;
 
 /// Worlds with the same rules and different seeds, played together.
 #[pyclass(subclass, name = "Batch", module = "sugarscape._native")]
@@ -198,6 +199,25 @@ impl PyBatch {
     fn config(&self, world: usize) -> PyResult<String> {
         self.check(world)?;
         serde_json::to_string(self.0.simulation(world).config()).map_err(refuse)
+    }
+
+    /// A picture of a world with `scale` pixels per cell: rows, columns, then red, green, and
+    /// blue. The agent with the identity `focus` is red.
+    #[pyo3(signature = (world, scale=8, focus=None))]
+    fn frame<'py>(
+        &self,
+        py: Python<'py>,
+        world: usize,
+        scale: u32,
+        focus: Option<u32>,
+    ) -> PyResult<Bound<'py, PyArray3<u8>>> {
+        self.check(world)?;
+        if !(1..=Frame::SCALE_MAX).contains(&scale) {
+            return Err(refuse("scale out of range"));
+        }
+        let frame = Frame::paint(self.0.simulation(world), scale, focus);
+        let shape = [frame.height as usize, frame.width as usize, 3];
+        frame.pixels.into_pyarray(py).reshape(shape)
     }
 }
 

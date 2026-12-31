@@ -8,17 +8,18 @@ import gymnasium
 import numpy as np
 
 if TYPE_CHECKING:
+    from gymnasium.core import RenderFrame
     from gymnasium.vector import VectorEnv
 
 
 class Single(gymnasium.Env):
     """Plays the only world of a vector environment."""
 
-    metadata: dict[str, Any] = {"render_modes": []}
-
     def __init__(self, vector: VectorEnv) -> None:
         """Take over a vector environment that holds one world."""
         self.vector = vector
+        self.metadata = vector.metadata
+        self.render_mode = vector.render_mode
         self.observation_space = vector.single_observation_space
         self.action_space = vector.single_action_space
         self._infos: dict[str, Any] = {}
@@ -36,6 +37,11 @@ class Single(gymnasium.Env):
         observations, rewards, ended, cut, infos = self.vector.step(np.asarray(action)[None])
         infos = self._first(infos)
         return observations[0], float(rewards[0]), bool(ended[0]), bool(cut[0]), infos
+
+    def render(self) -> RenderFrame | None:
+        """Return the world's `Frame`, if the render mode is "rgb_array"."""
+        frames = self.vector.render()
+        return None if frames is None else frames[0]
 
     def _first(self, infos: dict[str, Any]) -> dict[str, Any]:
         self._infos = {key: value[0] for key, value in infos.items() if not key.startswith("_")}

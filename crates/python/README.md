@@ -157,6 +157,11 @@ training.
 - `possible_agents` exists only in worlds without births. Wrappers that need it
   cannot handle a growing population; use `Worlds` for that.
 - Vector environments reset on the step after an episode ends.
+- `render_mode="rgb_array"` makes `render()` return the world as an array of rows, columns, and
+  red, green, and blue, 8 pixels per cell, with a forager in red; a vector environment returns one
+  per world. `Worlds.frame(world, scale, focus)` paints any world. Painting reads the state and
+  never changes a history. The [view crate](https://github.com/mw2000/sugarscape/blob/main/crates/view/README.md)
+  explains the colors.
 - Prices of the last tick are not in a snapshot, so after `load` observations show them as
   zero until the next tick.
 

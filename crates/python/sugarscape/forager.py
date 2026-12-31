@@ -20,16 +20,26 @@ if TYPE_CHECKING:
 SEEDS = 2**63
 
 
+def rendering(metadata: Mapping[str, Any], render_mode: str | None) -> str | None:
+    """Return the render mode, if an environment with this metadata has it."""
+    if render_mode is not None and render_mode not in metadata["render_modes"]:
+        message = f"unknown render mode {render_mode!r}; use one of {metadata['render_modes']}"
+        raise ValueError(message)
+    return render_mode
+
+
 class ForagerVectorEnv(VectorEnv):
     """The founder with identity 0, in each of many worlds.
 
     An episode terminates when the agent dies and is truncated after `ticks`. The step after either
     founds a new world and ignores the action. `infos["action_mask"]` marks open paths; a closed one
-    means staying home.
+    means staying home. With `render_mode="rgb_array"`, `render` paints every world, with the
+    agent in red.
     """
 
     metadata: dict[str, Any] = {
-        "render_modes": [],
+        "render_modes": ["rgb_array"],
+        "render_fps": 10,
         "autoreset_mode": AutoresetMode.NEXT_STEP,
     }
 
@@ -42,9 +52,11 @@ class ForagerVectorEnv(VectorEnv):
         thrifts: Sequence[int] = (0,),
         markups: Sequence[int] = (0,),
         moves: bool = True,
+        render_mode: str | None = None,
         **options: Any,
     ) -> None:
         """Prepare the worlds. `options` are those of `Worlds`."""
+        self.render_mode = rendering(self.metadata, render_mode)
         self.num_envs = num_envs
         self.ticks = ticks
         self.worlds = Worlds(config, [0] * num_envs, focus=0, **options)
@@ -90,6 +102,12 @@ class ForagerVectorEnv(VectorEnv):
         self._done = terminated | truncated
         observations, infos = self._observe()
         return observations, rewards, terminated, truncated, infos
+
+    def render(self) -> tuple[NDArray[np.uint8], ...] | None:
+        """Return a `Frame` of every world, if the render mode is "rgb_array"."""
+        if self.render_mode is None:
+            return None
+        return tuple(self.worlds.frame(world, focus=0) for world in range(self.num_envs))
 
     def _found(self, world: int) -> None:
         self.worlds.reset(int(world), int(self.np_random.integers(SEEDS)))

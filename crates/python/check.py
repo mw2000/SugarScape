@@ -82,7 +82,7 @@ def contracts() -> None:
     with warnings.catch_warnings():
         # Unbounded observations and rewards are intended.
         warnings.filterwarnings("ignore", message=".*(infinity|Casting|render).*")
-        check_env(ForagerEnv(ECONOMY, thrifts=(0, 1, 16)), skip_render_check=True)
+        check_env(ForagerEnv(ECONOMY, thrifts=(0, 1, 16), render_mode="rgb_array"))
         check_env(
             ForagerEnv(ECONOMY, moves=False, thrifts=(0, 9), markups=(0, 5_000)),
             skip_render_check=True,
@@ -92,6 +92,46 @@ def contracts() -> None:
         for world in (FORAGING, ECONOMY):
             parallel_api_test(SocietyEnv(world, ticks=60), num_cycles=300)
             parallel_seed_test(lambda world=world: SocietyEnv(world, ticks=40), num_cycles=60)
+
+
+def rendering() -> None:
+    """Paint every environment from the engine's state, without changing its history."""
+    watched = ForagerEnv(ECONOMY, ticks=40, render_mode="rgb_array")
+    blind = ForagerEnv(ECONOMY, ticks=40)
+    assert blind.render() is None
+    watched.reset(seed=5)
+    blind.reset(seed=5)
+    random = np.random.default_rng(4)
+    red = np.array([255, 48, 48], dtype=np.uint8)
+    for _ in range(40):
+        frame = watched.render()
+        assert frame is not None
+        assert frame.shape == (160, 160, 3)
+        assert frame.dtype == np.uint8
+        # The agent is red while it lives, and only then.
+        alive = bool(np.diff(watched.vector.worlds.offsets())[0])
+        assert (frame == red).all(axis=2).any() == alive
+        action = random.integers(watched.action_space.n)
+        _, _, ended, cut, _ = watched.step(action)
+        blind.step(action)
+        assert watched.vector.worlds.fingerprint(0) == blind.vector.worlds.fingerprint(0)
+        if ended or cut:
+            break
+    society = SocietyEnv(FORAGING, ticks=5, render_mode="rgb_array")
+    society.reset(seed=1)
+    assert society.render().shape == (128, 128, 3)
+    planners = PlannerVectorEnv(
+        ECONOMY, 2, choices=CHOICES, objectives=WEIGHTS, periods=2, render_mode="rgb_array"
+    )
+    planners.reset(seed=1)
+    frames = planners.render()
+    assert len(frames) == 2
+    assert not np.array_equal(frames[0], frames[1])
+    # Below four pixels per cell, an agent fills its cell, so a larger scale repeats pixels.
+    worlds = Worlds(FORAGING, [3])
+    np.testing.assert_array_equal(
+        worlds.frame(0, 3), worlds.frame(0, 1).repeat(3, axis=0).repeat(3, axis=1)
+    )
 
 
 def society() -> None:
@@ -687,6 +727,8 @@ def refusals() -> None:
     refuses(PlannerEnv, FORAGING, choices=CHOICES, objectives=WEIGHTS)
     refuses(PlannerEnv, ECONOMY, choices={"mint": [1], "tax": [2]}, objectives=WEIGHTS)
     refuses(PlannerEnv, ECONOMY, choices=CHOICES, objectives={"glory": 1.0})
+    refuses(ForagerEnv, FORAGING, render_mode="human")
+    refuses(SocietyEnv, FORAGING, render_mode="ansi")
     worlds = Worlds(FORAGING, [1])
     before = worlds.fingerprint(0)
     stay = np.zeros(40, dtype=np.int64)
@@ -700,6 +742,9 @@ def refusals() -> None:
     refuses(worlds.load, 0, Worlds(ECONOMY, [1]).snapshot(0))
     refuses(worlds.reset, 1, 1)
     refuses(worlds.enact, 0, "{}")
+    refuses(worlds.frame, 0, 0)
+    refuses(worlds.frame, 0, 33)
+    refuses(worlds.frame, 1)
     assert worlds.fingerprint(0) == before
     # A closed path means staying home.
     twin = Worlds(FORAGING, [1])
@@ -805,6 +850,7 @@ def main() -> None:
         classics,
         sugarscape,
         contracts,
+        rendering,
         society,
         vectors,
     )

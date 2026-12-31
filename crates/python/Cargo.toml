@@ -15,6 +15,7 @@ test = false
 doctest = false
 
 [dependencies]
+sugarscape-view.workspace = true
 sugarscape-engine.workspace = true
 sugarscape-metrics.workspace = true
 sugarscape-classics.workspace = true
