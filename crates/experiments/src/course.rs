@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use sugarscape_engine::{Config, Simulation};
+use sugarscape_engine::{Config, Flows, Simulation};
 use sugarscape_metrics::Metrics;
 
 use crate::{Arm, Checkpoint, Error, Experiment, Shock, Timed};
@@ -45,6 +45,15 @@ impl<'a> Course<'a> {
         (shock.map_or(0, |shock| shock.amount), &self.interventions[first..last])
     }
 
+    /// The changes that come after the world's completed ticks, then one tick with its shock.
+    fn advance(&self, simulation: &mut Simulation) -> Result<Flows, Error> {
+        let (shock, changes) = self.at(simulation.tick());
+        for change in changes {
+            simulation.intervene(&change.intervention)?;
+        }
+        Ok(simulation.step(shock)?)
+    }
+
     /// Step until the end, or until an earlier tick, and write down what a straight run would.
     pub(crate) fn follow(
         &self,
@@ -57,11 +66,7 @@ impl<'a> Course<'a> {
             if self.stop.is_some_and(|stop| stop.load(Ordering::Relaxed)) {
                 return Err("stopped".into());
             }
-            let (shock, changes) = self.at(simulation.tick());
-            for change in changes {
-                simulation.intervene(&change.intervention)?;
-            }
-            let flows = simulation.step(shock)?;
+            let flows = self.advance(simulation)?;
             let tick = simulation.tick();
             let is_last = tick == self.end;
             if is_last || tick.is_multiple_of(self.every) {
@@ -73,6 +78,19 @@ impl<'a> Course<'a> {
             }
         }
         Ok(())
+    }
+}
+
+impl Arm {
+    /// Advance a world of this arm by one tick, as a study does: the interventions due after its
+    /// completed ticks, then the tick with its shock. Found the world as
+    /// `Config { seed, ..arm.config.clone() }` to follow one run of the study.
+    ///
+    /// # Errors
+    ///
+    /// Passes on what the engine refuses.
+    pub fn step(&self, simulation: &mut Simulation) -> Result<Flows, Error> {
+        Course::new(0, 0).of(self).advance(simulation)
     }
 }
 
