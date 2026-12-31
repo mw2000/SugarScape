@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sugarscape: an artificial economy in your browser</title>
+<meta name="description" content="Watch a deterministic artificial economy grow, trade, and grow unequal, and change its rules while it runs.">
+<style>
+  :root {
+    --bg: #121110; --panel: #1b1a18; --line: #2c2a27; --text: #ece8e1; --muted: #9a948a;
+    --accent: #eeba40; --spice: #d65476; --blue: #3860ff; --cyan: #40d6f0; --red: #ff3030;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { max-width: 1560px; margin: 0 auto; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding: 14px 20px 6px; }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); }
+  header p { margin: 0; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; padding: 10px 20px 24px; max-width: 1560px; margin: 0 auto; }
+  @media (min-width: 901px) { #stage { max-width: max(320px, calc(100vh - 190px)); margin: 0 auto; } }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 8px 10px 20px; } header { padding: 12px 10px 4px; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  #stage { position: relative; aspect-ratio: 1; width: 100%; background: #1a1816; border-radius: 8px; overflow: hidden; }
+  #map { width: 100%; height: 100%; display: block; image-rendering: pixelated; cursor: crosshair; touch-action: manipulation; }
+  #tip { position: absolute; pointer-events: none; background: rgba(12,12,14,.92); border: 1px solid #3a3733;
+    border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+  .transport { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button, select, input[type=number] { font: inherit; color: var(--text); background: #26241f; border: 1px solid #3a3733;
+    border-radius: 7px; padding: 6px 11px; }
+  button { cursor: pointer; } button:hover { background: #302d28; } button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 600; min-width: 84px; }
+  button.primary:hover { background: #f5c95c; }
+  input[type=number] { width: 90px; padding: 5px 8px; }
+  input[type=range] { accent-color: var(--accent); width: 100%; }
+  .tick { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .tick b { color: var(--text); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .legend .ramp { width: 48px; background: linear-gradient(90deg, #3860ff, #40d6f0, #fff); }
+  .side { display: grid; gap: 12px; align-content: start; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .stat { background: #22201d; border-radius: 8px; padding: 8px 10px; }
+  .stat small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+  .stat b { font-size: 19px; font-variant-numeric: tabular-nums; }
+  @media (max-width: 520px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 520px) { .charts { grid-template-columns: 1fr; } }
+  .chart h3 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+  .chart h3 .key { font-weight: 400; } .chart h3 .key i { display: inline-block; width: 9px; height: 3px; vertical-align: 3px; margin-right: 4px; }
+  .chart canvas { width: 100%; height: 130px; display: block; background: #171614; border-radius: 6px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; }
+  @media (max-width: 520px) { .controls { grid-template-columns: 1fr; } }
+  .controls h2 { grid-column: 1 / -1; margin: 4px 0 -4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .controls h2 small { font-weight: 400; }
+  label.row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; font-size: 13px; }
+  label.row output { font-variant-numeric: tabular-nums; color: var(--accent); }
+  label.row input[type=range], label.row select { grid-column: 1 / -1; }
+  label.check { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .buttons { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+  #banner { display: none; background: #23201a; border: 1px solid #5a4a22; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  #banner code, #follow code { font-size: 12px; color: var(--accent); word-break: break-all; }
+  #follow { display: none; font-size: 13px; margin-top: 10px; padding: 8px 10px; background: #22201d; border-radius: 8px; }
+  #follow .grid { display: grid; grid-template-columns: repeat(4, auto); gap: 2px 14px; margin-top: 4px; }
+  #follow .grid span { color: var(--muted); }
+  #log { max-height: 116px; overflow: auto; font-size: 12px; color: var(--muted); margin: 0; padding-left: 18px; }
+  #log li b { color: var(--text); font-weight: 500; }
+  #error { display: none; color: #ff8a8a; font-size: 13px; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; max-width: 420px; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog label.row { margin: 10px 0; }
+  footer { color: var(--muted); font-size: 12px; padding: 0 20px 24px; }
+  footer a { color: var(--muted); }
+  #fingerprint { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sugar<span>scape</span></h1>
+  <p>An artificial economy running in your browser. People forage, trade, have children, and grow unequal. Change the rules and watch.</p>
+</header>
+<main>
+  <section class="panel">
+    <div id="stage">
+      <canvas id="map" aria-label="Map of the world"></canvas>
+      <div id="tip"></div>
+      <div id="loading">Loading the engine…</div>
+    </div>
+    <div class="transport">
+      <button id="play" class="primary" disabled>Play</button>
+      <button id="step" disabled title="Advance one tick (→)">Step</button>
+      <label style="display:flex;align-items:center;gap:6px;min-width:150px;flex:1;max-width:240px">
+        <span style="color:var(--muted);font-size:12px">Speed</span>
+        <input id="speed" type="range" min="0" max="7" value="4" aria-label="Ticks per second">
+        <output id="speedOut" style="font-size:12px;color:var(--muted);min-width:44px">20/s</output>
+      </label>
+      <span class="tick">tick <b id="tick">0</b><span id="ofTicks"></span></span>
+    </div>
+    <div class="legend">
+      <span><i style="background:#eeba40"></i>sugar on the land</span>
+      <span id="legendSpice"><i style="background:#d65476"></i>spice</span>
+      <span><i class="ramp"></i>people, poorest to richest</span>
+      <span><i style="background:#ff3030;border-radius:50%"></i>followed</span>
+    </div>
+    <p style="margin:10px 0 0;color:var(--muted);font-size:12px">Point at a person to see them, and click or tap to follow them. Space plays and pauses.</p>
+    <div id="follow"></div>
+    <h3 style="margin:12px 0 4px;font-size:12px;color:var(--muted)">What happened</h3><ol id="log"></ol>
+  </section>
+
+  <section class="side">
+    <div id="banner"></div>
+    <div id="error" class="panel"></div>
+    <div class="stats">
+      <div class="stat"><small>People</small><b id="sPop">–</b></div>
+      <div class="stat"><small>Gini, goods</small><b id="sGini">–</b></div>
+      <div class="stat"><small id="sPriceLabel">Price</small><b id="sPrice">–</b></div>
+      <div class="stat"><small>Born / died</small><b id="sVital">–</b></div>
+    </div>
+    <div class="panel controls">
+      <h2>Rules <small>(change the running world from the next tick)</small></h2>
+      <label class="row">Regrowth per tick <output id="regrowthOut"></output><input id="regrowth" type="range" aria-label="Regrowth per tick" min="1" max="4" value="1"></label>
+      <label class="row" id="tradeRow">Barter deals per pair <output id="tradeOut"></output><input id="trade" type="range" aria-label="Barter deals per pair" min="0" max="10" value="0"></label>
+      <label class="row" id="taxRow">Income tax <output id="taxOut"></output><input id="tax" type="range" aria-label="Income tax" min="0" max="60" step="5" value="10"></label>
+      <label class="row" id="transferRow">Paid to everyone each period <output id="transferOut"></output><input id="transfer" type="range" aria-label="Paid to everyone each period" min="0" max="400000" step="20000" value="200000"></label>
+      <label class="check" id="inheritRow"><input id="inheritance" type="checkbox"> Children inherit</label>
+    </div>
+    <div class="panel charts">
+      <div class="chart"><h3>Population</h3><canvas id="cPop"></canvas></div>
+      <div class="chart"><h3>Inequality (Gini)
+        <span class="key"><i style="background:#eeba40"></i>goods</span>
+        <span class="key" id="keyCash"><i style="background:#40d6f0"></i>money</span></h3><canvas id="cGini"></canvas></div>
+      <div class="chart"><h3 id="priceTitle">Prices</h3><canvas id="cPrice"></canvas></div>
+      <div class="chart"><h3>Wealth now: people by goods held</h3><canvas id="cHist"></canvas></div>
+    </div>
+    <div class="panel controls">
+      <h2>World <small>(founds a new world)</small></h2>
+      <label class="row">Economy
+        <select id="preset">
+          <option value="markets">Markets and taxes</option>
+          <option value="families">Families and barter</option>
+          <option value="barter">Barter</option>
+          <option value="foraging">Foraging (the 1996 original)</option>
+        </select>
+      </label>
+      <label class="row">Seed <span></span>
+        <span style="grid-column:1/-1;display:flex;gap:6px"><input id="seed" type="number" min="0" value="1"><button id="dice" title="Another seed">New seed</button></span>
+      </label>
+      <label class="row">People at the start <output id="agentsOut"></output><input id="agents" type="range" aria-label="People at the start" min="50" max="1500" step="50" value="400"></label>
+      <label class="row">Farthest sight <output id="visionOut"></output><input id="vision" type="range" aria-label="Farthest sight" min="1" max="10" value="6"></label>
+      <label class="row">Most food eaten per tick <output id="metabolismOut"></output><input id="metabolism" type="range" aria-label="Most food eaten per tick" min="1" max="4" value="4"></label>
+      <label class="row">Land
+        <select id="landscape"><option value="peaks">Two peaks of each good</option><option value="scattered">The same land, scattered</option></select>
+      </label>
+      <div class="buttons">
+        <button id="found">Found this world</button>
+        <button id="openFile" title="An experiment file (.toml) or a snapshot from a study">Open experiment or snapshot…</button>
+        <button id="save" title="Download the state, to continue with Economy.restore in Python">Save snapshot</button>
+        <button id="share" title="Copy a link that opens this world">Copy link</button>
+        <input id="file" type="file" accept=".toml,.snapshot,application/octet-stream" hidden>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Every number and every dot is what the Sugarscape engine computed, compiled to WebAssembly. The same settings and seed give the same history on any machine; the fingerprint below the log identifies the state.<br><span id="fingerprint"></span></footer>
+
+<dialog id="studyDialog">
+  <form method="dialog">
+    <h3 style="margin-top:0" id="studyName">Open a study</h3>
+    <p style="color:var(--muted);font-size:13px;margin:0" id="studyInfo"></p>
+    <label class="row">Arm <select id="studyArm"></select></label>
+    <label class="row">Seed <select id="studySeed"></select></label>
+    <div class="buttons"><button value="open" class="primary">Open</button><button value="cancel">Cancel</button></div>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

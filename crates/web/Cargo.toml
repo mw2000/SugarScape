@@ -1,0 +1,23 @@
+[package]
+name = "sugarscape-web"
+description = "The engine in a web page: found, open, step, change, and watch a world in WebAssembly."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sugarscape-view.workspace = true
+sugarscape-engine.workspace = true
+sugarscape-metrics.workspace = true
+sugarscape-experiments.workspace = true
+
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+
+[lints]
+workspace = true

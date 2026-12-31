@@ -7,8 +7,9 @@ use std::process::ExitCode;
 use parquet::file::reader::{FileReader as _, SerializedFileReader};
 use serde_json::Value;
 use sugarscape_engine::{Agent, Config, Flows, Government, Intervention, Origin, Simulation};
-use sugarscape_experiments::{Manifest, Timed};
+use sugarscape_experiments::{Experiment, Manifest, Timed};
 use sugarscape_metrics::{Metrics, Paired, Values};
+use sugarscape_view::Frame;
 
 use crate::Program;
 
@@ -131,11 +132,12 @@ held_out = true
 "#;
 
 impl Scenarios {
-    const ALL: [(&str, fn()); 15] = [
+    const ALL: [(&str, fn()); 16] = [
         ("workers", Self::workers_do_not_change_results),
         ("parquet", Self::parquet_agrees_with_the_engine),
         ("branch", Self::branching_equals_running_straight),
         ("reform", Self::arms_can_change_policy_at_the_branch),
+        ("view", Self::watching_follows_the_study),
         ("nested", Self::nested_branches_replay),
         ("replay", Self::replay_locates_divergence),
         ("record", Self::studies_validate_and_reproduce),
@@ -411,6 +413,40 @@ impl Scenarios {
         Self::design(&program, &format!("branch = 12\n{DESIGN}{reform}"));
         let refused = program.run(&["run", "design.toml", "--out", "refused"]);
         assert!(refused.stderr.contains("holds votes"), "{}", refused.stderr);
+    }
+
+    /// Each arm's world, stepped one tick at a time by `Arm::step` as a page that watches it does,
+    /// and painted after each tick, passes through every checkpoint of the study.
+    fn watching_follows_the_study() {
+        let program = Program::new("view");
+        let unvoted = DESIGN.replace("vote = { step = 500, by = \"person\" }\n", "");
+        let reform = "[[arms]]\nname = \"reform\"\nworld = { \"government.transfer\" = 900 }\n";
+        let text = format!("branch = 12\n{unvoted}{reform}");
+        Self::design(&program, &text);
+        let _ = program.succeed(&["run", "design.toml"]);
+        let experiment = Experiment::parse(&text).expect("a design");
+        let mut checkpoints = 0;
+        for arm in &experiment.arms {
+            let path = program.directory.join("results/study").join(&arm.name);
+            let manifest = Manifest::load(&path).expect("a manifest");
+            for run in &manifest.runs {
+                let config = Config { seed: run.seed, ..arm.config.clone() };
+                let mut simulation = Simulation::new(config).expect("a world");
+                let mut frames = Vec::new();
+                for checkpoint in &run.checkpoints {
+                    while simulation.tick() < checkpoint.tick {
+                        let _ = arm.step(&mut simulation).expect("a step the study took");
+                        frames.push(Frame::paint(&simulation, 5, Some(0)));
+                    }
+                    assert_eq!(simulation.fingerprint(), checkpoint.fingerprint, "{}", arm.name);
+                    checkpoints += 1;
+                }
+                // Each frame shows its own tick: a world that moves is painted differently.
+                assert!(frames.windows(2).any(|pair| pair[0] != pair[1]), "{}", arm.name);
+            }
+        }
+        // Three arms of five seeds, with checkpoints at 10, 20, and 25.
+        assert_eq!(checkpoints, 45);
     }
 
     /// A world that runs from tick zero and takes on each change at its tick.

@@ -1,0 +1,13 @@
+[package]
+name = "sugarscape-view"
+description = "Pictures of a running world: land, people, and who is rich, from the engine's own state."
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+sugarscape-engine.workspace = true
+
+[lints]
+workspace = true

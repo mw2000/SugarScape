@@ -10,6 +10,7 @@ rust-version = "1.90"
 repository = "https://github.com/mw2000/sugarscape"
 
 [workspace.dependencies]
+sugarscape-view = { path = "crates/view" }
 sugarscape-dst = { path = "crates/dst" }
 sugarscape-engine = { path = "crates/engine" }
 sugarscape-metrics = { path = "crates/metrics" }
@@ -25,6 +26,7 @@ serde = "1.0"
 numpy = "0.30"
 tracing = "0.1"
 thiserror = "2.0"
+wasm-bindgen = "0.2"
 tracing-subscriber = "0.3"
 pyo3-build-config = "0.30"
 parquet = { version = "60", default-features = false }

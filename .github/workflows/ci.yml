@@ -23,6 +23,9 @@ jobs:
       - run: cargo +stable doc --workspace --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      # The browser view runs the engine in WebAssembly.
+      - run: rustup +stable target add wasm32-unknown-unknown
+      - run: cargo +stable build -p sugarscape-web --target wasm32-unknown-unknown --locked
 
   simulate:
     strategy:

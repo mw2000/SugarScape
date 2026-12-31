@@ -4,3 +4,4 @@ __pycache__
 /results/
 /failures/
 *.so
+/crates/web/www/pkg/

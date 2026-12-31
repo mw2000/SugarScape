@@ -681,6 +681,7 @@ dependencies = [
  "sugarscape-engine",
  "sugarscape-experiments",
  "sugarscape-metrics",
+ "sugarscape-view",
 ]
 
 [[package]]
@@ -754,7 +755,27 @@ dependencies = [
  "sugarscape-experiments",
  "sugarscape-learning",
  "sugarscape-metrics",
+ "sugarscape-view",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "sugarscape-view"
+version = "0.1.0"
+dependencies = [
+ "sugarscape-engine",
+]
+
+[[package]]
+name = "sugarscape-web"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sugarscape-engine",
+ "sugarscape-experiments",
+ "sugarscape-metrics",
+ "sugarscape-view",
+ "wasm-bindgen",
 ]
 
 [[package]]

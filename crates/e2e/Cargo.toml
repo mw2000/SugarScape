@@ -12,6 +12,7 @@ name = "e2e"
 path = "src/main.rs"
 
 [dependencies]
+sugarscape-view.workspace = true
 sugarscape-engine.workspace = true
 sugarscape-metrics.workspace = true
 sugarscape-experiments.workspace = true

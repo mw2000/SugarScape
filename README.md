@@ -92,6 +92,13 @@ target/release/sugarscape        # every command and option
 python -c "import json, sugarscape as ss; print(json.dumps(ss.defaults(), indent=1))"  # every setting
 ```
 
+## Watch it in a browser
+
+[`crates/web`](crates/web/README.md) is a page that runs the engine in WebAssembly, with nothing to
+install. It shows the map, population, inequality, and prices as a world runs, lets people pause,
+step, and change its rules, and opens an experiment file or a study's snapshot to follow one arm
+and seed exactly as `sugarscape run` did.
+
 ## Use it from Rust
 
 The engine is a library without IO. [`crates/engine`](crates/engine/README.md) shows a world stepped,
